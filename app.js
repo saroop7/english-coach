@@ -189,21 +189,29 @@ const Ear = {
   }
 }
 
-// Your own recording, only kept in memory
+// Your own recording. It stays in this page's memory and is never saved or sent.
 const Rec = {
-  m: null, url: '', off: '',
-  async toggle() {
-    if (this.m) return this.m.stop()
+  m: null, url: '', off: '', want: false, parts: [], st: null,
+  async begin() { // called in the same click as Ear.start
+    this.want = true; this.parts = []; if (this.url) URL.revokeObjectURL(this.url); this.url = ''
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ audio: true }), parts = []
-      const m = this.m = new MediaRecorder(st)
-      m.ondataavailable = e => parts.push(e.data)
-      m.onstop = () => { st.getTracks().forEach(t => t.stop()); clearTimeout(this.to); this.m = null; if (this.url) URL.revokeObjectURL(this.url); this.url = URL.createObjectURL(new Blob(parts, { type: m.mimeType })); if (view === 'accent') draw(); this.play() }
-      m.start(); this.to = setTimeout(() => this.m?.stop(), 15000)
-    } catch { this.m = null; this.off = 'Recording is not available here.'; toast(this.off) }
-    if (view === 'accent') draw()
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false, channelCount: 1 } })
+      if (!this.want) return st.getTracks().forEach(t => t.stop())
+      this.st = st; this.off = ''
+      const m = this.m = new MediaRecorder(st); m.ondataavailable = e => this.parts.push(e.data); m.start()
+    } catch (e) { this.m = null; this.off = e?.name === 'NotFoundError' ? 'No microphone was found.' : 'Your voice could not be measured here, only your words.' }
   },
-  play() { if (this.url) new Audio(this.url).play().catch(() => toast('Press “Play mine” to hear it.')) }
+  async end() { // 16 kHz samples, or null
+    this.want = false; const m = this.m; this.m = null
+    if (!m) return null
+    if (m.state !== 'inactive') await new Promise(r => { m.onstop = r; m.stop(); setTimeout(r, 1500) })
+    this.st?.getTracks().forEach(t => t.stop())
+    const blob = new Blob(this.parts, { type: m.mimeType }); if (!blob.size) return null
+    this.url = URL.createObjectURL(blob)
+    try { return (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer())).getChannelData(0) } catch { return null }
+  },
+  drop() { this.want = false; try { this.m?.stop() } catch {} this.m = null; this.st?.getTracks().forEach(t => t.stop()) },
+  play() { if (this.url) new Audio(this.url).play().catch(() => toast('Your recording could not be played.')) }
 }
 
 // ---------- corrections by Claude ----------
@@ -255,7 +263,7 @@ const learn = (list, src) => {
 const VIEWS = [['today', 'Today'], ['grammar', 'Grammar'], ['accent', 'Accent'], ['speaking', 'Speaking'], ['typing', 'Typing'], ['writing', 'Writing'], ['mistakes', 'My mistakes'], ['awards', 'Awards']]
 let view = 'today', sess = null, done = null
 let G = { items: [], i: 0, topic: null, ans: '', res: null, busy: false }
-let A = { set: null, i: 0, res: null, live: '' }
+let A = { set: null, i: 0, res: null, live: '', mode: 'lines', pi: 0, got: [], busy: false }
 let P = { p: null, ask: '', chain: false, txt: '', secs: 0, fb: null, err: '', busy: false, sample: false }
 let T = { l: null, text: '', i: 0, miss: 0, t0: 0, bad: false, res: null }
 let W = { kind: 'message', txt: '', fb: null, err: '', busy: false }
@@ -291,6 +299,8 @@ const AWARDS = [
   ['fix10', '10 fixed', 'Never again', 'Learn 10 of your own mistakes', () => mistakes().filter(m => m.b >= 3).length, 10],
   ['clear10', '10 clear', 'Clear voice', 'Say 10 sentences with every word clear', () => tot('ac'), 10],
   ['clear50', '50 clear', 'Understood everywhere', 'Say 50 sentences with every word clear', () => tot('ac'), 50],
+  ['score5', '85+', 'Smooth talker', 'Score 85 or more on 5 accent sentences', () => tot('a85'), 5],
+  ['sounds', '4 sounds', 'Sharp tongue', 'Get at least 5 of 6 in the sound test for 4 sounds', () => Object.values(S.acc).filter(x => x.p >= 5).length, 4],
   ['speak5', '5 talks', 'Breaking the silence', 'Get 5 spoken answers corrected', () => tot('sp'), 5],
   ['speak30', '30 talks', 'Ready for the interview', 'Get 30 spoken answers corrected', () => tot('sp'), 30],
   ['wpm25', '25 wpm', 'Quick fingers', 'Type 25 words a minute', () => top('wpm'), 25],
@@ -374,57 +384,135 @@ const vGrammar = () => {
 
 // ---------- accent ----------
 const lines = s => S.set.level === 1 ? s.s : S.set.level === 2 ? [...s.s.slice(3), ...s.h] : s.h
-const loadA = id => {
+const setA = () => L.accent.find(x => x.id === A.set)
+const loadA = (id, mode) => {
   const tried = x => S.acc[x.id]?.t || 0
   const s = id ? L.accent.find(x => x.id === id) : [...L.accent].sort((a, b) => tried(a) - tried(b))[0]
-  A = { set: s.id, i: 0, res: null, live: '' }; Rec.url = ''
+  A = { set: s.id, i: 0, res: null, live: '', mode: mode === 'pairs' && s.p ? 'pairs' : 'lines', pi: 0, got: [], busy: false }; Rec.url = ''
 }
-const hearA = () => {
+const curve = (x, lo, hi) => Math.max(0, Math.min(1, (x - lo) / (hi - lo)))
+// Puts what was heard and how it was said together, and picks the most useful advice
+const judge = (line, t, v) => {
+  const words = plain(line).split(' '), want = spoken(plain(line)), res = { t, v: null, list: words.map(w => [w, true]), good: null, all: words.length, tips: [] }
+  let swap = null
+  if (t) {
+    const o = align(want, spoken(t), (a, b) => a === b), hit = o.filter(x => x[0] !== '+').map(x => x[0] === '=')
+    let k = 0; res.list = words.map(w => { const n = spoken(w).length, ok = hit.slice(k, k + n).every(Boolean); k += n; return [w, ok] })
+    res.good = res.list.filter(x => x[1]).length
+    // pair each missed word with what was heard in its place, and keep the longest one
+    let del = [], add = []; const pairs = [], flush = () => { del.forEach((w, n) => pairs.push([w === 'i' ? 'I' : w, del.length === add.length ? add[n] : add.length === 1 && n === del.length - 1 ? add[0] : ''])); del = []; add = [] }
+    for (const [kind, w] of o) kind === '-' ? del.push(w) : kind === '+' ? add.push(w) : flush()
+    flush(); swap = pairs.sort((a, b) => b[0].length - a[0].length)[0] || null
+  }
+  const clear = t ? res.good / res.all : null
+  if (clear !== null && clear < .4) { res.why = 'I heard a different sentence. Read the words on the screen and try again.'; return res }
+  if (v && !v.ok) res.why = { quiet: 'Your voice was too quiet to measure. Move closer to the microphone.', noise: 'I could not hear your voice above the noise. Try a quieter room.', short: 'The recording was too short to measure.' }[v.why]
+  else if (v && clear === null && v.fit < 1.7) res.why = 'I could not match your voice to this sentence. Read the words on the screen and try again.'
+  else if (v) res.v = v
+  const m = res.v, part = [[clear, 45]]
+  if (m) { m.mel = curve(m.range, 2, 5.5); part.push([m.stress, 25], [m.stops.length ? m.pause : null, 15], [m.mel, 15]) }
+  const use = part.filter(x => x[0] !== null); if (m) res.score = Math.round(100 * use.reduce((a, [x, w]) => a + x * w, 0) / use.reduce((a, x) => a + x[1], 0))
+  if (swap) res.tips.push(swap[1] ? `“${swap[0]}” sounded like “${swap[1]}”. ${setA().tip}` : `I did not hear “${swap[0]}”. Say it more clearly.`)
+  if (m) {
+    const weak = m.words.filter(x => x.strong && !x.hit).sort((a, b) => a.power - b.power).map(x => x.w.replace(/[.,?!]/g, '')), miss = m.stops.find(x => !x.ok), ex = [...m.extra].sort((a, b) => b.len - a.len)[0], w = i => m.words[i].w.replace(/[.,?!]/g, '')
+    if (weak.length) res.tips.push(`Make ${weak.slice(0, 2).map(x => `“${x}”`).join(' and ')} stronger: louder, a little higher and longer.`)
+    if (miss) res.tips.push(`Stop for a moment after “${w(miss.after)}”.`)
+    if (ex) res.tips.push(`You stopped after “${w(ex.after)}”. Say those words together.`)
+    if (m.range < 3.5) res.tips.push('Your voice stayed flat. Let it go up on the marked words and down at the end.')
+    if (m.speed > 5.8) res.tips.push('You spoke fast. Slow down, and people will understand more.')
+    else if (m.speed < 2.4) res.tips.push('You spoke slowly. Join the small words together.')
+  }
+  return res
+}
+const checkA = () => {
+  if (A.busy) return
   if (Ear.on) return Ear.stop()
-  let q; const s = L.accent.find(x => x.id === A.set), want = spoken(plain(lines(s)[A.i]))
+  if (A.rec) { A.rec = false; return finishA('') }
+  const me = A, s = setA(), line = lines(s)[A.i], want = spoken(plain(line)); let q
   A.res = null; A.live = ''
+  if (Ear.ok() && Ear.settled) {
+    Ear.start({
+      live(t) { me.live = t; const e = $('#live'); if (e) e.textContent = t; clearTimeout(q); q = setTimeout(() => Ear.stop(), spoken(t).length >= want.length ? 1100 : 2800) },
+      end(t, sec, failed) { clearTimeout(q); if (A === me) finishA(t, failed); else Rec.drop() }
+    })
+    if (Ear.on) Rec.begin()
+  } else if (!Ear.settled) return toast('The microphone is getting ready. Try again in a few seconds.')
+  else { me.rec = true; Rec.begin().then(() => { if (Rec.off && A === me) { me.rec = false; draw() } }); setTimeout(() => { if (A === me && me.rec) { me.rec = false; finishA('') } }, 14000) }
+  draw()
+}
+const finishA = async (t, failed) => {
+  const me = A, s = setA(), line = lines(s)[me.i]; me.busy = true; if (view === 'accent') draw()
+  let pcm = null, v = null; try { pcm = await Rec.end(); if (pcm) v = Voice.measure(pcm, line) } catch {}
+  me.busy = false; if (A !== me) return
+  if (!t && !v) { if (!failed) toast('I did not hear anything. Move closer and try again.') }
+  else {
+    const r = me.res = judge(line, t, v), d = day(), a = S.acc[s.id] = { h: 0, n: 0, ...S.acc[s.id] }
+    if (r.good !== null && !r.why) { d.ah += r.good; d.at += r.all; a.h += r.good; a.n += r.all }
+    a.t = Date.now(); if (r.score) { r.best = r.v && r.score > (a.b || 0); if (r.v) a.b = Math.max(a.b || 0, r.score) }
+    const all = r.good === r.all && !r.why
+    gain(r.score >= 85 && r.v ? 10 + 5 * S.set.level : all ? 5 + 5 * S.set.level : 3, ...(all ? ['ac'] : []), ...(r.score >= 85 && r.v ? ['a85'] : []))
+  }
+  if (view === 'accent') draw()
+}
+// Sound test: one word at a time, checked against the words it is often confused with
+const pairOf = x => { const [ok, no] = x.split(' > ').map(y => y.split(' ')); return { w: ok[0], ok: ok.map(z => spoken(z).join(' ')), no } }
+const checkP = () => {
+  if (Ear.on) return Ear.stop()
+  const me = A, s = setA(), x = pairOf(s.p[A.pi]); let q; A.live = ''
   Ear.start({
-    live(t) { A.live = t; const e = $('#live'); if (e) e.textContent = t; clearTimeout(q); q = setTimeout(() => Ear.stop(), spoken(t).length >= want.length ? 900 : 2600) },
+    live(t) { me.live = t; const e = $('#live'); if (e) e.textContent = t; clearTimeout(q); q = setTimeout(() => Ear.stop(), spoken(t).length >= 4 ? 900 : 1800) },
     end(t, sec, failed) {
-      clearTimeout(q)
-      if (t) {
-        const o = align(want, spoken(t), (a, b) => a === b).filter(x => x[0] !== '+')
-        const words = plain(lines(s)[A.i]).split(' '), hit = o.map(x => x[0] === '=')
-        // contractions become two spoken words, so walk both lists together
-        let k = 0; const list = words.map(w => { const n = spoken(w).length, ok = hit.slice(k, k + n).every(Boolean); k += n; return [w, ok] })
-        const good = list.filter(x => x[1]).length
-        A.res = { list, good, all: list.length, t }
-        const d = day(); d.ah += good; d.at += list.length
-        const a = S.acc[s.id] ??= { h: 0, n: 0 }; a.h += good; a.n += list.length; a.t = Date.now()
-        gain(good === list.length ? 5 + 5 * S.set.level : 3, ...(good === list.length ? ['ac'] : []))
-      } else if (!failed) toast('I did not hear anything. Move closer and try again.')
-      if (view === 'accent') draw()
+      clearTimeout(q); if (A !== me) return
+      if (!t) { if (!failed) toast('I did not hear anything. Try again.'); if (view === 'accent') draw(); return }
+      const h = spoken(t).join(' ').replace(/^(the )?(word|world|words|work) is /, ''), has = w => ` ${h} `.includes(` ${w} `)
+      const ok = x.ok.some(has), no = !ok && x.no.find(has)
+      me.got[me.pi] = { w: x.w, ok, no: no || '', h }
+      const n = me.got.filter(Boolean); if (n.length === s.p.length) { const a = S.acc[s.id] = { h: 0, n: 0, ...S.acc[s.id] }; a.p = Math.max(a.p || 0, n.filter(y => y.ok).length); a.t = Date.now() }
+      gain(ok ? 6 : 2); if (view === 'accent') draw()
     }
   })
   draw()
 }
+const micBtn = (act, idle) => Ear.ok() || (act === 'checkA' && !Rec.off) ? `<button class="${Ear.on || A.rec ? 'live' : 'go'}" data-a="${act}" ${A.busy ? 'disabled' : ''}>${MIC}${A.busy ? 'Measuring your voice…' : Ear.on || A.rec ? 'Listening. Press when you finish' : idle}</button>` : ''
+const vPairs = s => {
+  const g = A.got[A.pi], x = pairOf(s.p[A.pi]), end = A.got.filter(Boolean).length === s.p.length, bad = A.got.filter(y => y && !y.ok)
+  return `<small>Word ${A.pi + 1} of ${s.p.length}. Say the whole sentence.</small><h1 class="say">The word is <mark>${esc(x.w)}</mark>.</h1>
+    <div class="line"><button data-a="say" data-v="The word is ${esc(x.w)}.">${EAR}Listen</button><button data-a="say" data-v="${esc(x.w)}. ${esc(x.no[0])}. ${esc(x.w)}. ${esc(x.no[0])}.">Hear the difference</button>${micBtn('checkP', g ? 'Say it again' : 'Say it')}</div>
+    ${Ear.on ? `<p id="live" class="mut">${esc(A.live) || 'Speak now…'}</p>` : ''}
+    ${g ? `<div class="res" role="status"><p class="${g.ok ? 'good' : 'bad'}">${g.ok ? `Clear. I heard “${esc(g.w)}”.` : g.no ? `It sounded like “${esc(g.no)}”, not “${esc(g.w)}”.` : `I heard “${esc(g.h)}”. Try once more.`}</p>${g.ok ? '' : `<p>${esc(s.tip)}</p>`}</div>` : ''}
+    <div class="line">${A.pi < s.p.length - 1 ? `<button data-a="nextW" ${g ? 'class="go"' : ''}>Next word</button>` : ''}</div>
+    <ol class="got">${s.p.map((y, i) => { const z = A.got[i]; return `<li class="${z ? z.ok ? 'good' : 'bad' : 'mut'}">${esc(pairOf(y).w)}${z && !z.ok ? ` → ${esc(z.no || '?')}` : ''}</li>` }).join('')}</ol>
+    ${end ? `<div class="rule"><h3>${A.got.filter(y => y.ok).length} of ${s.p.length} sounds were clear</h3><p>${bad.length ? `Practise ${bad.map(y => `“${esc(y.w)}”`).join(', ')} again. Press “Hear the difference” first.` : 'Every sound was clear. Try another sound, or a harder level.'}</p><div class="line"><button data-a="pairs">Start again</button></div></div>` : ''}`
+}
+const vResult = r => {
+  const m = r.v, lo = m ? Math.min(...m.words.map(x => x.power)) : 0, hi = m ? Math.max(...m.words.map(x => x.power)) : 1
+  const meter = (n, x, say) => `<li><span>${n}</span><div class="meter"><i style="width:${Math.round(100 * x)}%"></i></div><small>${say}</small></li>`
+  const cols = r.list.map(([w, ok], i) => { const x = m?.words[i], st = m?.stops.find(y => y.after === i), ex = m?.extra.find(y => y.after === i)
+    return `<li class="${x?.strong ? x.hit ? 'st' : 'wk' : ''}">${x ? `<i style="height:${Math.round(14 + 62 * (x.power - lo) / Math.max(.01, hi - lo))}px"></i>` : ''}<span class="${ok ? '' : 'm'}">${esc(w)}</span></li>${st ? `<li class="ps ${st.ok ? 'good' : 'bad'}"><b>/</b><span>${st.ok ? 'pause' : 'no pause'}</span></li>` : ex ? '<li class="ps bad"><b>/</b><span>stopped</span></li>' : ''}` }).join('')
+  return `<div class="res" role="status">${r.score !== undefined ? `<div class="line" style="gap:18px"><b class="score">${r.score}</b><div><b>${r.score >= 85 ? 'Clear and confident' : r.score >= 65 ? 'Good. A few things to fix' : 'Keep practising this one'}</b><br><small>out of 100${r.best ? '. Your best for this sound' : ''}</small></div></div>` : ''}
+    ${!m && !r.why && r.good !== null ? `<p class="${r.good === r.all ? 'good' : 'bad'}">${r.good === r.all ? 'Every word was clear' : `${r.good} of ${r.all} words were clear`}</p>` : ''}${r.why ? `<p class="bad">${esc(r.why)}</p>` : ''}
+    <ol class="bars">${cols}</ol>
+    ${m ? `<small>Tall bar = strong word. Yellow words should be the tallest. Red words were too weak.</small>` : ''}
+    ${r.tips.length ? `<ul class="tips">${r.tips.slice(0, 3).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : r.score >= 85 ? '<p class="good">Nothing to fix. Try the next one.</p>' : ''}
+    <ul class="parts">${r.good !== null && m ? meter('Clear words', r.good / r.all, `${r.good} of ${r.all}`) : ''}${m ? meter('Strong words', m.stress, `${m.words.filter(x => x.hit).length} of ${m.words.filter(x => x.strong).length}`) + (m.stops.length ? meter('Pauses', m.pause, `${m.stops.filter(x => x.ok).length} of ${m.stops.length}`) : '') + meter('Melody', m.mel, m.range < 3.5 ? 'flat' : m.range < 5.5 ? 'a little flat' : 'lively') + meter('Speed', curve(m.speed, 0, 7.5), m.speed > 5.8 ? 'fast' : m.speed < 2.4 ? 'slow' : 'good') : ''}</ul>
+    ${r.t && r.good < r.all ? `<p class="mut">I heard: “${esc(r.t)}”</p>` : ''}${!m && !r.why && Rec.off ? `<p class="mut">${esc(Rec.off)} Open the app in Chrome and allow the microphone to check stress, pauses and melody.</p>` : ''}</div>`
+}
 const vAccent = () => {
-  if (!A.set || A.i >= lines(L.accent.find(x => x.id === A.set)).length) loadA()
-  const s = L.accent.find(x => x.id === A.set), x = lines(s)[A.i], r = A.res, txt = plain(x)
+  if (!A.set || A.i >= lines(setA()).length) loadA()
+  const s = setA(), x = lines(s)[A.i], r = A.res, txt = plain(x), pairs = A.mode === 'pairs' && s.p
   const show = esc(x).replace(/\*(.+?)\*/g, '<mark>$1</mark>').replace(/\s*\|\s*/g, ' <s>/</s> ')
-  return `<div class="wrap stack">
-    ${levelChips()}<div class="chips" role="group" aria-label="Sound to practise">${L.accent.map(a => `<button data-a="sound" data-v="${a.id}" aria-pressed="${a.id === A.set}">${esc(a.name)}</button>`).join('')}</div>
-    <div class="two"><section class="stack">
-      <small>Sentence ${A.i + 1} of ${lines(s).length}. Say the marked words louder. Pause at each line.</small>
+  const main = pairs ? vPairs(s) : `<small>Sentence ${A.i + 1} of ${lines(s).length}. Say the marked words louder. Pause at each line.</small>
       <h1 class="say">${show}</h1>
-      <div class="line"><button data-a="say" data-v="${esc(txt)}">${EAR}Listen</button><button data-a="slow" data-v="${esc(txt)}">Listen slowly</button>
-        ${Ear.ok() ? `<button class="${Ear.on ? 'live' : 'go'}" data-a="hear">${MIC}${Ear.on ? 'Listening. Press to stop' : 'Say it'}</button>` : ''}</div>
+      <div class="line"><button data-a="say" data-v="${esc(txt)}">${EAR}Listen</button><button data-a="slow" data-v="${esc(txt)}">Listen slowly</button>${micBtn('checkA', r ? 'Check again' : 'Check my accent')}${Rec.url && !Ear.on && !A.busy ? '<button data-a="mine">Play mine</button>' : ''}</div>
       ${Ear.on ? `<p id="live" class="mut">${esc(A.live) || 'Speak now…'}</p>` : ''}
-      ${Ear.off ? `<p class="mut">${esc(Ear.off)}</p>` : ''}
-      ${r ? `<div class="res" role="status"><p class="${r.good === r.all ? 'good' : 'bad'}">${r.good === r.all ? 'Every word was clear' : `${r.good} of ${r.all} words were clear`}</p>
-        <p class="heard">${r.list.map(([w, ok]) => `<span class="${ok ? '' : 'm'}">${esc(w)}</span>`).join('')}</p>
-        ${r.good < r.all ? `<p class="mut">I heard: “${esc(r.t)}”</p>` : ''}</div>` : ''}
-      <div class="line"><button data-a="nextA" ${r ? 'class="go"' : ''}>Next sentence</button></div>
-    </section>
+      ${r ? vResult(r) : ''}<div class="line"><button data-a="nextA" ${r ? 'class="go"' : ''}>Next sentence</button></div>`
+  return `<div class="wrap stack">
+    <div class="line" style="gap:10px 24px">${levelChips()}${s.p ? `<div class="chips" role="group" aria-label="Kind of practice"><button data-a="lines" aria-pressed="${!pairs}">Sentences</button><button data-a="pairs" aria-pressed="${!!pairs}">Sound test</button></div>` : ''}</div>
+    <div class="chips" role="group" aria-label="Sound to practise">${L.accent.map(a => `<button data-a="sound" data-v="${a.id}" aria-pressed="${a.id === A.set}">${esc(a.name)}${S.acc[a.id]?.b ? ` <small>${S.acc[a.id].b}</small>` : ''}</button>`).join('')}</div>
+    <div class="two wide"><section class="stack">${main}${Ear.off ? `<p class="mut">${esc(Ear.off)}</p>` : ''}</section>
     <aside class="stack"><div class="rule"><h3>${esc(s.name)}</h3><p>${esc(s.tip)}</p></div>
-      <div class="rule"><h3>Compare by ear</h3><p>Record yourself, then listen to both. Copy the speed and the music of the voice.</p>
-      <div class="line">${Rec.off ? `<small>${esc(Rec.off)}</small>` : `<button class="${Rec.m ? 'live' : ''}" data-a="rec">${Rec.m ? 'Stop recording' : 'Record me'}</button>`}${Rec.url ? '<button data-a="mine">Play mine</button>' : ''}</div></div>
-      <small>“Say it” checks if a listener would understand each word. It does not give your accent a grade, so use your ears too.</small></aside></div></div>`
+      ${pairs ? '' : '<div class="rule"><h3>What is checked</h3><p>Which words a listener understands, which words you make strong, where you pause, how much your voice moves, and your speed.</p></div>'}
+      <small>A high score means clear and natural English. You do not need to lose your accent. Your recording stays on this page and is not saved.</small></aside></div></div>`
 }
 
 // ---------- speaking ----------
@@ -570,7 +658,7 @@ const vToday = () => {
   const d = S.days[today()] || {}, mins = Math.floor((d.sec || 0) / 60), last = mistakes()[0]
   const wk = [...Array(7)].map((_, i) => { const x = new Date(); x.setDate(x.getDate() - 6 + i); return [x.toLocaleDateString('en', { weekday: 'short' }), Math.round((S.days[ymd(x)]?.sec || 0) / 60)] }), high = Math.max(15, ...wk.map(x => x[1]))
   const sum = tot, best = top('wpm'), learned = topics().reduce((a, t) => a + known(t), 0), total = topics().reduce((a, t) => a + t.q.length, 0), k = rank()
-  const rows = [['grammar', 'Fix sentences and learn one rule at a time', `${lvName()}: ${learned} of ${total} learned`], ['accent', 'Say a sentence and see which words were clear', sum('at') ? `${Math.round(100 * sum('ah') / sum('at'))}% clear` : 'Not tried yet'], ['speaking', 'Answer interview, sales and pitch questions', sum('sp') ? `${sum('sp')} ${sum('sp') === 1 ? 'answer' : 'answers'} corrected` : 'Not tried yet'], ['typing', 'Learn to type without looking', best ? `Best: ${best} words a minute` : 'Not tried yet'], ['writing', 'Correct a message, email or ad before you send it', '']]
+  const rows = [['grammar', 'Fix sentences and learn one rule at a time', `${lvName()}: ${learned} of ${total} learned`], ['accent', 'Say a sentence and see how clear and strong it was', sum('at') ? `${Math.round(100 * sum('ah') / sum('at'))}% clear` : 'Not tried yet'], ['speaking', 'Answer interview, sales and pitch questions', sum('sp') ? `${sum('sp')} ${sum('sp') === 1 ? 'answer' : 'answers'} corrected` : 'Not tried yet'], ['typing', 'Learn to type without looking', best ? `Best: ${best} words a minute` : 'Not tried yet'], ['writing', 'Correct a message, email or ad before you send it', '']]
   const hero = done ? `<div><h1>Done for today</h1><p>You practised for ${done.min} ${done.min === 1 ? 'minute' : 'minutes'}. ${done.gt ? `${done.gr} of ${done.gt} grammar answers were right. ` : ''}${done.sp ? `${done.sp} spoken ${done.sp === 1 ? 'answer was' : 'answers were'} corrected. ` : ''}${done.wpm ? `You typed ${done.wpm} words a minute. ` : ''}${done.xp ? `You earned ${done.xp} points. ` : ''}Come back tomorrow. Short daily practice works better than one long day.</p>${done.won?.length ? `<p><b>New ${done.won.length === 1 ? 'award' : 'awards'}:</b> ${done.won.map(esc).join(', ')}</p>` : ''}<div class="line"><button class="go" data-a="undone">Practise more</button></div></div>`
     : `<div><h1>Today's practice</h1><p>${mins >= 15 ? 'You have already done 15 minutes today. You can stop here, or do a little more.' : mins ? `You have done ${mins} ${mins === 1 ? 'minute' : 'minutes'} today.` : 'How much time do you have?'}</p>
       <div class="line"><div class="seg" role="group" aria-label="Session length">${[5, 10, 15].map(m => `<button data-a="mins" data-v="${m}" aria-pressed="${S.set.mins === m}">${m} min</button>`).join('')}</div><div class="seg" role="group" aria-label="Difficulty">${LEVELS.map(([n, t]) => `<button data-a="level" data-v="${n}" aria-pressed="${S.set.level === n}">${t}</button>`).join('')}</div></div>
@@ -636,7 +724,7 @@ const draw = () => {
   if (n && n !== document.activeElement) { n.focus({ preventScroll: true }); if (sel) try { n.setSelectionRange(...sel) } catch {} }
 }
 const show = v => {
-  if (Ear.on) Ear.stop(); if (Rec.m) Rec.m.stop(); Say.stop()
+  if (Ear.on) Ear.stop(); Rec.drop(); A.rec = false; Say.stop()
   view = v; draw(); scrollTo(0, 0)
   if (v === 'typing') $('#tin')?.focus(); if (v === 'grammar') $('#gin')?.focus()
   $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -652,9 +740,10 @@ const ACT = {
   pick: v => answer(+v), check: () => answer($('#gin').value), nextG,
   override: () => { const it = G.items[G.i], d = day(); if (G.res.added) G.items.pop(); d.gt--; const o = it.mid ? S.mis[it.mid] : S.gram[it.key]; if (o) o.b = G.res.was; G.res = { ok: true, mine: G.ans }; mark(it, true); draw() },
   quiz: async () => { const t = L.grammar.find(x => x.id === G.topic), me = G; me.busy = true; draw(); try { me.items = await AI.quiz(t); me.items.forEach(x => x.topic = t.id); me.i = 0; me.res = null } catch (e) { toast(AI.err(e)) } me.busy = false; if (view === 'grammar') { draw(); $('#gin')?.focus() } },
-  say: v => Say.say(v), slow: v => Say.say(v, .7), hear: hearA,
-  sound: v => { if (Ear.on) Ear.stop(); loadA(v); draw() }, nextA: () => { if (Ear.on) Ear.stop(); if (stepOver()) return; const n = lines(L.accent.find(x => x.id === A.set)).length; if (A.i + 1 >= n) { S.acc[A.set] = { h: 0, n: 0, ...S.acc[A.set], t: Date.now() }; Sync.save('profile'); loadA() } else { A.i++; A.res = null; A.live = ''; Rec.url = '' } draw() },
-  rec: () => { if (Ear.on) Ear.stop(); Say.stop(); Rec.toggle() }, mine: () => Rec.play(),
+  say: v => Say.say(v), slow: v => Say.say(v, .7), checkA, checkP,
+  lines: () => { if (Ear.on) Ear.stop(); loadA(A.set); draw() }, pairs: () => { if (Ear.on) Ear.stop(); loadA(A.set, 'pairs'); draw() }, nextW: () => { if (Ear.on) Ear.stop(); if (stepOver()) return; A.pi++; A.live = ''; draw() },
+  sound: v => { const m = A.mode; Rec.drop(); if (Ear.on) Ear.stop(); loadA(v, m); draw() }, nextA: () => { Rec.drop(); if (Ear.on) Ear.stop(); if (stepOver()) return; const n = lines(L.accent.find(x => x.id === A.set)).length; if (A.i + 1 >= n) { S.acc[A.set] = { h: 0, n: 0, ...S.acc[A.set], t: Date.now() }; Sync.save('profile'); loadA() } else { A = { ...A, i: A.i + 1, res: null, live: '', busy: false, rec: false }; Rec.url = '' } draw() },
+  mine: () => Rec.play(),
   goal: v => { if (Ear.on) Ear.stop(); S.set.goal = v; S.set.t = Date.now(); Sync.save('profile'); P.p = null; draw() },
   talk, fixP, againP: () => { if (Ear.on) Ear.stop(); P.txt = ''; P.secs = 0; P.fb = null; P.err = ''; draw() },
   nextP: () => { if (Ear.on) Ear.stop(); if (stepOver()) return; S.spk[P.p] = { t: Date.now() }; Sync.save('profile'); loadP(); draw() },
@@ -697,14 +786,14 @@ setInterval(() => {
 }, 1000)
 
 // Keeps your place if the page reloads (for example after you allow the microphone)
-const state = () => ({ view, sess, done, G: { ...G, busy: false }, A, P: { ...P, busy: false }, T, W: { ...W, busy: false } })
+const state = () => ({ view, sess, done, G: { ...G, busy: false }, A: { ...A, busy: false, rec: false }, P: { ...P, busy: false }, T, W: { ...W, busy: false } })
 const keep = () => { try { sessionStorage.setItem('ec-place', JSON.stringify({ at: Date.now(), ...state() })) } catch {} }
 addEventListener('pagehide', () => { keep(); Sync.save('days') })
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); Sync.save('days') } })
 const start = d => {
   let c = d?.view ? d : null
   if (!c) try { const k = JSON.parse(sessionStorage.getItem('ec-place') || 'null'); if (k && Date.now() - k.at < 18e5) c = k } catch {}
-  if (c) { ({ sess, done } = c); G = c.G || G; A = c.A || A; P = c.P || P; T = c.T || T; W = c.W || W }
+  if (c) { ({ sess, done } = c); G = c.G || G; A = { ...A, ...c.A }; P = c.P || P; T = c.T || T; W = c.W || W }
   const h = location.hash.slice(1)
   show(SCREEN[h] ? h : c && SCREEN[c.view] ? c.view : 'today')
 }
@@ -719,5 +808,5 @@ if (window.claude?.use) {
   claude.use('dictation').then(d => { if (d) Ear.hook(d); Ear.settled = true; redraw(['accent', 'speaking']) }, () => { Ear.settled = true })
   Sync.open().catch(() => {})
 }
-window.__ec = { get S() { return S }, state, norm, spoken, align, redpen, topicItems, AI, Ear, Say, Sync } // for tests
+window.__ec = { get S() { return S }, state, norm, spoken, align, redpen, judge, Rec, topicItems, AI, Ear, Say, Sync } // for tests
 }

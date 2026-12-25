@@ -3,11 +3,11 @@
 A small web app for practising business English in 5, 10 or 15 minutes a day.
 
 - **Grammar:** 31 topics and 186 questions on three levels (Basic, Medium, Hard). Questions come back on later days until you know them.
-- **Accent:** listen to a sentence, say it, and see which words were understood.
+- **Accent:** say a sentence and get a score for clear words, strong words, pauses, melody and speed, with tips. A sound test checks pairs such as *think* and *sink*.
 - **Speaking:** questions for interviews, sales, pitches, marketing and confidence, with sample answers.
 - **Typing:** touch typing lessons with a finger guide, from the home row to long professional text.
 - **Writing:** paste a message and get a corrected version.
-- **Awards:** points, ranks and 17 awards.
+- **Awards:** points, ranks and 19 awards.
 
 ## Run it
 
@@ -28,10 +28,20 @@ Then open http://localhost:4173 in Chrome. Speech recognition needs Chrome, Edge
 | Corrections by Claude | Yes | No |
 | Progress saved | In your account | In this browser only |
 
+## How the accent check works
+
+1. Speech recognition writes down what it heard. Any missed or changed word is shown.
+2. `voice.js` measures the recording in the browser. It finds each word, then compares loudness, pitch and length to see which words were strong. It also finds pauses, pitch range and speed.
+
+It does not grade single sounds from the audio. The sound test uses speech recognition for that. The recording stays in the page and is not saved or sent by the app. Speech recognition itself may use your browser's online service.
+
+It was tested with computer voices, not yet with a wide range of real speakers.
+
 ## Files
 
 - `lessons.js`: Basic lessons
 - `lessons-advanced.js`: Medium and Hard lessons
+- `voice.js`: measures stress, pauses, melody and speed
 - `app.js`: all the logic
 - `style.css`: the look
 

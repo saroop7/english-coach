@@ -2,6 +2,7 @@
 // Grammar question: ['c', 'sentence with ___', [options], index of the right one]
 //                   ['f', 'wrong sentence', 'right sentence', [other right answers]]
 // Accent sentence:  *word* = say it louder and longer, | = short pause
+// Accent pairs (p): 'right word, same-sounding words > words it is often confused with'
 window.LESSONS = {
   grammar: [
     { id: 'first', name: 'Common first mistakes', strict: true,
@@ -173,18 +174,25 @@ window.LESSONS = {
 
   accent: [
     { id: 'th', name: 'TH', tip: 'Put the tip of your tongue between your teeth and blow air. Do not say T, D or S.',
+      p: ['think > sink tink zinc', 'three > tree free', 'thank > tank sank', 'path > pass part pat', 'they > day', 'thought > taught sought tot'],
       s: ['*Thank* you for your *time* today.', 'I *think* | we can *both* win.', 'There are *three* things | that *matter* most.', 'They *thought* about it | for a *month*.', 'This is *worth* more | than the *other* one.'] },
     { id: 'vw', name: 'V and W', tip: 'V: top teeth touch your bottom lip, and it buzzes. W: make your lips round, and your teeth touch nothing.',
+      p: ['vest > west', 'very > wary', 'vine > wine', 'west > vest', 'wheel we\'ll > veal', 'while > vile'],
       s: ['We have a *very* good *offer*.', 'The *video* went live | last *Wednesday*.', 'What *value* | do we *give*?', 'I *want* to *invite* you | to *visit* us.', 'Our *vision* is *simple* | and worth *following*.'] },
     { id: 'ie', name: 'Sheet and sit', tip: 'Long EE (leave, sheet): smile and hold the sound. Short I (live, sit): relax your mouth and make it short.',
+      p: ['sheep > ship', 'live > leave', 'feel > fill', 'sit > seat', 'reach > rich', 'team > tim'],
       s: ['Please *leave* the *list* | on the *seat*.', 'We *need* to *fix* this | this *week*.', 'I *feel* this *will* work.', 'Each *team* hit its *target*.', 'Keep it *simple* | and *easy* to *read*.'] },
     { id: 'rl', name: 'R and L', tip: 'R: pull your tongue back so it touches nothing. L: the tip of your tongue touches just behind your top teeth.',
+      p: ['right write > light', 'load > road rode', 'glass > grass', 'correct > collect', 'pray prey > play', 'lead > read reed'],
       s: ['I *really* like | your *reply*.', "Let's *review* the *results* | *later*.", 'The *price* is *right* | for a *long* time.', 'We *rely* on | *loyal* clients.', '*Clear* words *create* | *real* trust.'] },
     { id: 'pf', name: 'P, B and F', tip: 'P: close your lips, then let out a puff of air. B: same lips, but use your voice. F: top teeth on your lip, and air flows.',
+      p: ['pan > fan ban', 'coffee > copy', 'pack > back', 'full > pull bull', 'park > bark', 'fast > past passed'],
       s: ['The *first* step | is a *free* *profile*.', '*People* buy | from *people*.', 'We *prepared* a *brief* | for the *project*.', '*Before* we *finish*, | *any* feedback?', 'This *product* *pays* | for *itself*.'] },
     { id: 'sz', name: 'S, SH and Z', tip: 'S is a sharp hiss. SH is softer, with round lips. Z is a hiss with your voice on, like a bee.',
+      p: ['she > see sea', 'ship > sip', 'prize > price', 'sheet > seat', 'ice > eyes', 'shoes > sues choose'],
       s: ['She *sells* the *best* | *shoes* in the city.', 'We *should* *share* | this *session*.', 'His *prices* | are *easy* to see.', 'The *solution* | is *surprisingly* *short*.', '*Is* this *seat* | *yours*?'] },
     { id: 'end', name: 'Word endings', tip: 'Say the last sound of every word: worked ends in T, called ends in D. A missing ending sounds like a grammar mistake.',
+      p: ['worked > work', 'called > call', 'asked > ask', 'costs > cost', 'moved > move', 'clients > client'],
       s: ['I *worked* | and *learned* a lot.', 'She *asked* | for the *costs*.', 'We *helped* ten *clients* | last month.', 'He *missed* | two *calls*.', 'They *closed* | and *signed* the deal.'] },
     { id: 'str', name: 'Loud syllables', tip: 'In long words, one part is louder: MARketing, STRAtegy, oppor-TU-nity, COMfortable, pre-SENT (to show).',
       s: ['Let me *present* | our *project*.', 'I *manage* | the *marketing* budget.', "It's a great *opportunity* | for *both* of us.", 'Our *strategy* | is *different*.', "I'm *comfortable* | with the *schedule*."] },
