@@ -126,18 +126,82 @@ nav a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--field); 
 .miss > li:first-child { border-top: 0 }
 .miss .pen { font-size: 18px }
 
-.type { position: relative; font-size: clamp(22px, 2.9vw, 30px); line-height: 1.6; padding: 20px; background: var(--soft); border-radius: 12px; cursor: text; overflow-wrap: anywhere }
-.type:focus-within { box-shadow: 0 0 0 2.5px var(--field) }
+.tt { display: flex; flex-wrap: wrap; gap: 4px 28px }
+.tt button { border: 0; border-radius: 0; background: none; padding: 4px 0; color: #fff; font-size: clamp(20px, 3vw, 28px); font-weight: 600; letter-spacing: -.01em; opacity: .72 }
+.tt button:hover { opacity: 1 }
+.tt button[aria-pressed=true] { opacity: 1; box-shadow: inset 0 -4px var(--hi) }
+.ty .wrap { gap: 20px; padding-block: 28px 32px }
+.ty .opt { min-height: 56px }
+.ty .opt p { max-width: 70ch }
+.ty .seg { flex-wrap: wrap }
+.ty .seg button { min-height: 44px; padding-inline: 16px }
+.ty .tt, .ty .opt, .ty .tip { transition: opacity .25s }
+.ty.run .tt, .ty.run .opt, .ty.run .tip { opacity: .45 }
+.ty.run .tt:hover, .ty.run .opt:hover { opacity: 1 }
+.figs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 36px }
+.figs div { display: flex; align-items: baseline; gap: 8px }
+.figs b { font-size: 30px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums }
+.figs .t { flex: 1 }
+.figs .t b { font-size: clamp(48px, 8vw, 72px); letter-spacing: -.03em }
+.tbar { height: 6px; border-radius: 3px; background: rgb(255 255 255 / .28); overflow: hidden }
+.tbar i { display: block; height: 100%; width: 0; background: var(--hi) }
+.paper { background: var(--bg); color: var(--ink); border-radius: 14px }
+.type { position: relative; cursor: text; padding: 22px clamp(18px, 3vw, 32px) }
+.type:focus-within { box-shadow: 0 0 0 3px var(--hi) }
 .type input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: text; font-size: 16px }
-.type .d { color: var(--mut) }
+.win { position: relative; overflow: hidden; font-size: clamp(21px, 2.7vw, 29px); line-height: 1.7; height: calc(4 * 1.7em); overflow-wrap: break-word }
+.win.code { font: 400 clamp(15px, 1.9vw, 20px)/1.7 'JetBrains Mono', ui-monospace, Menlo, monospace; height: calc(8 * 1.7em); font-variant-ligatures: none }
+.win.auto { height: auto; min-height: calc(3 * 1.7em) }
+#ttext { white-space: pre-wrap }
+.type .d { color: var(--mut); opacity: .75 }
+.type .e { color: var(--pen); text-decoration: underline 2px; text-underline-offset: 4px }
+.type .p { box-shadow: -3px 0 var(--link) }
 .type .c { background: var(--hi); color: #17181f; border-radius: 3px; box-shadow: 0 0 0 2px var(--hi) }
-.type .c.x { background: var(--pen); color: #fff; box-shadow: 0 0 0 2px var(--pen) }
+.type .c.x { background: var(--pen); color: light-dark(#fff, #18181b); box-shadow: 0 0 0 2px var(--pen) }
+.out { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px clamp(24px, 5vw, 64px); padding: clamp(20px, 3.4vw, 36px); align-items: center }
+.out > :only-child { grid-column: 1 / -1 }
+.wpm { display: flex; align-items: end; gap: 12px }
+.wpm > b { font-size: clamp(76px, 12vw, 120px); line-height: .82; font-weight: 600; letter-spacing: -.05em; font-variant-numeric: tabular-nums }
+.wpm span { display: grid; gap: 6px; justify-items: start }
+.wpm mark { background: var(--hi); color: #17181f; padding: 2px 10px; border-radius: 6px; font-weight: 600; font-size: 14px; order: -1 }
+.tri { display: flex; flex-wrap: wrap; gap: 8px 28px }
+.tri b { font-size: 20px; margin-right: 6px; font-variant-numeric: tabular-nums }
+figure { margin: 0; display: grid; gap: 14px }
+figcaption { font-weight: 600 }
+.ap { display: none; font-weight: 400; color: var(--mut) }
+.cols { display: grid; gap: 8px; font-size: 14px }
+.plot { display: flex; height: 190px; border-bottom: 1px solid var(--line); position: relative; margin-right: 88px }
+.plot div { flex: 1; max-width: 90px; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 4px }
+.plot b { font-weight: 600; font-variant-numeric: tabular-nums; background: var(--bg); padding-inline: 4px; line-height: 1.2; position: relative; z-index: 1 }
+.plot i { width: 24px; border-radius: 4px 4px 0 0; background: light-dark(#a9b6e8, #5a6496) }
+.plot i.now { background: var(--link) }
+.plot s { position: absolute; inset-inline: 0; height: 0; border-top: 1.5px dashed var(--mut); pointer-events: none }
+.plot em { position: absolute; left: calc(100% + 8px); translate: 0 50%; font-style: normal; color: var(--mut); white-space: nowrap }
+.xl { display: flex; margin-right: 88px; color: var(--mut); text-align: center; font-size: 13px; line-height: 1.4 }
+.xl div { flex: 1; max-width: 90px }
+.xl b { color: var(--ink) }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px }
+.steps button { width: 100%; height: 100%; text-align: left; display: grid; gap: 2px; align-content: start; padding: 12px 16px; background: rgb(255 255 255 / .16); border-color: transparent; color: #fff }
+.steps button:hover { border-color: #fff }
+.steps small { color: inherit }
+.tricks > li { grid-template-columns: 260px minmax(0, 1fr) auto }
+.tricks > li > div { max-width: 72ch }
+.lessons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; align-items: start }
+.lessons div { display: grid }
+.lessons h3 { padding-bottom: 8px; border-bottom: 1px solid var(--line) }
+.lessons button { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 6px; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; font-weight: 400 }
+.lessons button:hover { background: var(--soft) }
+.lessons button[aria-pressed=true] { background: var(--soft); font-weight: 600 }
+.pairs { display: flex; flex-wrap: wrap; gap: 8px }
+.pairs li { font: 600 20px/1 'JetBrains Mono', ui-monospace, monospace; padding: 10px 12px; background: var(--soft); border-radius: 8px }
+.mid { text-align: center }
 .kb { display: grid; gap: 6px; max-width: 760px; margin-inline: auto; width: 100% }
 .kb div { display: flex; gap: 6px; justify-content: center }
 .kb span { flex: 1 1 0; max-width: 54px; height: 44px; display: grid; place-items: center; border: 1.5px solid var(--line); border-radius: 7px; font-size: 15px; text-transform: uppercase }
 .kb span.w { flex-grow: 2; max-width: 108px; text-transform: none; font-size: 13px; color: var(--mut) }
 .kb span.sp { max-width: 340px; flex-grow: 8 }
 .kb span.f { border-bottom-width: 4px }
+.kb span.hot { border-color: var(--pen); color: var(--pen); font-weight: 600 }
 .kb span.on { background: var(--hi); color: #17181f; border-color: #17181f; font-weight: 600 }
 .hands { display: flex; justify-content: center; gap: 48px; height: 66px; align-items: end }
 .hands div { display: flex; gap: 5px; align-items: end }
@@ -161,8 +225,11 @@ details[open] > summary::before { content: '–' }
   nav { order: 3; flex: 1 0 100% }
   .brand { flex: 1; padding-block: 8px }
 }
+@media (max-width: 820px) { .out, .lessons { grid-template-columns: minmax(0, 1fr) } .tricks > li { grid-template-columns: 200px minmax(0, 1fr) auto } }
 @media (max-width: 560px) {
-  .rows > li { grid-template-columns: minmax(0, 1fr) auto }
+  .plot, .xl { margin-right: 0 } .plot em { display: none } .ap { display: block }
+  .tt { gap: 4px 18px } .tt button { font-size: 18px } .figs { gap: 10px 28px } .figs .t { flex-basis: 100% }
+  .rows > li, .tricks > li { grid-template-columns: minmax(0, 1fr) auto }
   .rows > li > :nth-child(2) { grid-row: 2; grid-column: 1 / -1 }
   .plan { flex-wrap: wrap }
   .plan li { flex: 1 1 40% !important }

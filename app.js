@@ -12,11 +12,14 @@ const MIC = icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11
 const EAR = icon('<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>')
 
 // ---------- saved progress ----------
-const blank = () => ({ set: { goal: 'interview', lang: '', explain: 'en', mins: 10, voice: '', level: 2, t: 0 }, gram: {}, keys: {}, acc: {}, spk: {}, typ: { n: 0, t: 0 }, ach: {}, days: {}, mis: {} })
+const blank = () => ({ set: { goal: 'interview', lang: '', explain: 'en', mins: 10, voice: '', level: 2, tk: 'cpp', ts: 60, kb: 1, t: 0 }, gram: {}, keys: {}, acc: {}, spk: {}, typ: { n: 0, t: 0, h: {}, b: {}, p: {} }, ach: {}, days: {}, mis: {} })
 let S = blank()
-try { S = { ...blank(), ...JSON.parse(localStorage.getItem('ec-state') || '{}') }; S.set = { ...blank().set, ...S.set } } catch {}
+try { S = { ...blank(), ...JSON.parse(localStorage.getItem('ec-state') || '{}') }; S.set = { ...blank().set, ...S.set }; S.typ = { ...blank().typ, ...S.typ } } catch {}
 const day = () => S.days[today()] ??= { sec: 0, gr: 0, gt: 0, ah: 0, at: 0, sp: 0, wpm: 0, ta: 0 }
 
+// Symbols such as ( or . may not be allowed as names in the database, so those lists travel as text
+const pack = s => { const { p, ...typ } = s.typ; return JSON.parse(JSON.stringify({ set: s.set, gram: s.gram, acc: s.acc, spk: s.spk, ach: s.ach, keys: Object.fromEntries(Object.entries(s.keys).filter(([k]) => /^[a-z0-9 ]+$/.test(k))), kj: JSON.stringify(s.keys), typ: { ...typ, pj: JSON.stringify(p) } })) }
+const unpack = r => { if (!r) return r; const o = { ...r, typ: { ...r.typ } }; try { if (r.kj) o.keys = JSON.parse(r.kj) } catch {} try { if (r.typ?.pj) o.typ.p = JSON.parse(r.typ.pj) } catch {} delete o.kj; delete o.typ.pj; return o }
 const Sync = {
   db: null, uid: null, ready: false, status: 'Saved on this device', timer: 0, dirty: new Set(), busy: false,
   save(...what) {
@@ -31,7 +34,7 @@ const Sync = {
     const base = 'data/users/' + this.uid
     for (const w of todo) {
       try {
-        if (w === 'profile') await this.db.doc(base + '/profile').set(JSON.parse(JSON.stringify({ set: S.set, gram: S.gram, keys: S.keys, acc: S.acc, spk: S.spk, typ: S.typ, ach: S.ach })))
+        if (w === 'profile') await this.db.doc(base + '/profile').set(pack(S))
         else if (w === 'days') await this.db.doc(base + '/days').set({ d: JSON.parse(JSON.stringify(S.days)) })
         else if (S.mis[w]) await this.db.doc(base + '/lists/mistakes/' + w).set({ ...S.mis[w] })
         this.status = 'Saved to your account'
@@ -52,7 +55,11 @@ const Sync = {
       if ((r.set?.t || 0) > (S.set.t || 0)) S.set = { ...S.set, ...r.set }
       for (const f of ['gram', 'acc', 'spk', 'ach']) for (const k in r[f] || {}) if (!S[f][k] || (r[f][k].t || 0) > (S[f][k].t || 0)) S[f][k] = { ...r[f][k] }
       for (const k in r.keys || {}) if (!S.keys[k] || r.keys[k].h + r.keys[k].m > S.keys[k].h + S.keys[k].m) S.keys[k] = { ...r.keys[k] }
-      if ((r.typ?.t || 0) > (S.typ.t || 0)) S.typ = { ...r.typ }
+      const y = S.typ, z = r.typ || {}
+      y.n = Math.max(y.n || 0, z.n || 0); y.t = Math.max(y.t || 0, z.t || 0)
+      for (const k in z.h || {}) y.h[k] = [...new Map([...z.h[k], ...(y.h[k] || [])].map(x => [x.t, x])).values()].sort((a, b) => a.t - b.t).slice(-20)
+      for (const k in z.b || {}) y.b[k] = Math.max(y.b[k] || 0, z.b[k])
+      for (const k in z.p || {}) if (!y.p[k] || z.p[k].n > y.p[k].n) y.p[k] = { ...z.p[k] }
     } else if (kind === 'days') {
       for (const k in r.d || {}) { const a = S.days[k] ??= {}; for (const f in r.d[k]) a[f] = Math.max(a[f] || 0, r.d[k][f] || 0) }
     }
@@ -78,7 +85,7 @@ const Sync = {
       }
     }
     const err = () => { this.ready = false }
-    db.doc(base + '/profile').onSnapshot(s => { const r = s.data(); seen.profile = r && JSON.stringify(r.set?.t) + JSON.stringify(r.gram) + JSON.stringify(r.keys) + JSON.stringify(r.acc); this.merge('profile', r); got('profile', s) }, err)
+    db.doc(base + '/profile').onSnapshot(s => { const r = unpack(s.data()); seen.profile = r && JSON.stringify(r.set?.t) + JSON.stringify(r.gram) + JSON.stringify(r.keys) + JSON.stringify(r.acc); this.merge('profile', r); got('profile', s) }, err)
     db.doc(base + '/days').onSnapshot(s => { const r = s.data(); seen.days = r && JSON.stringify(r.d); this.merge('days', r); got('days', s) }, err)
     db.collection(base + '/lists/mistakes').onSnapshot(s => {
       seen.mis = {}
@@ -265,7 +272,7 @@ let view = 'today', sess = null, done = null
 let G = { items: [], i: 0, topic: null, ans: '', res: null, busy: false }
 let A = { set: null, i: 0, res: null, live: '', mode: 'lines', pi: 0, got: [], busy: false }
 let P = { p: null, ask: '', chain: false, txt: '', secs: 0, fb: null, err: '', busy: false, sample: false }
-let T = { l: null, text: '', i: 0, miss: 0, t0: 0, bad: false, res: null }
+let T = {}
 let W = { kind: 'message', txt: '', fb: null, err: '', busy: false }
 let active = Date.now()
 
@@ -305,6 +312,8 @@ const AWARDS = [
   ['speak30', '30 talks', 'Ready for the interview', 'Get 30 spoken answers corrected', () => tot('sp'), 30],
   ['wpm25', '25 wpm', 'Quick fingers', 'Type 25 words a minute', () => top('wpm'), 25],
   ['wpm45', '45 wpm', 'Office speed', 'Type 45 words a minute', () => top('wpm'), 45],
+  ['code25', '25 code', 'Code hands', 'Type code at 25 words a minute', () => top('cw'), 25],
+  ['beat5', '5 wins', 'Faster again', 'Beat the average of your last tests 5 times', () => tot('tb'), 5],
   ['clean5', '100%', 'No typos', 'Finish 5 typing texts with no mistakes', () => tot('tc'), 5]
 ]
 const gain = (points, ...counts) => {
@@ -568,58 +577,204 @@ const vSpeaking = () => {
 
 // ---------- typing ----------
 const ROWS = ['`1234567890-=', 'qwertyuiop[]\\', "asdfghjkl;'", 'zxcvbnm,./']
-const SHIFT = { '~': '`', '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', _: '-', '+': '=', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/' }
-const FING = ['`1qaz', '2wsx', '3edc', '4rfv5tgb', '', '', '6yhn7ujm', '8ik,', '9ol.', "0p;/-['=]\\"]
+const SHIFT = { '~': '`', '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', _: '-', '+': '=', ':': ';', '"': "'", '{': '[', '}': ']', '|': '\\', '<': ',', '>': '.', '?': '/' }
+const FING = ['`1qaz', '2wsx', '3edc', '4rfv5tgb', '', '', '6yhn7ujm', '8ik,', '9ol.', "0p;/-['=]\\\n"]
 const FNAME = ['left little finger', 'left ring finger', 'left middle finger', 'left index finger', 'thumb', 'thumb', 'right index finger', 'right middle finger', 'right ring finger', 'right little finger']
 const keyOf = c => { const l = c.toLowerCase(); return SHIFT[c] ? [SHIFT[c], true] : l !== c ? [l, true] : [c, false] }
 const pick = (a, n) => { const o = []; while (o.length < n && a.length) { const w = a[Math.floor(Math.random() * a.length)]; if (w !== o[o.length - 1] || a.length < 2) o.push(w) } return o }
-const weak = () => Object.entries(S.keys).filter(([k, v]) => /[a-z]/.test(k) && v.m >= 3 && v.m / (v.h + v.m) > .06).sort((a, b) => b[1].m / (b[1].h + b[1].m) - a[1].m / (a[1].h + a[1].m)).slice(0, 4).map(x => x[0])
+const mix = a => { const o = [...a]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]] } return o }
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length
+const missRate = v => v.m / (v.h + v.m)
+const weak = () => Object.entries(S.keys).filter(([k, v]) => /[a-z]/.test(k) && k.length === 1 && v.m >= 3 && missRate(v) > .06).sort((a, b) => missRate(b[1]) - missRate(a[1])).slice(0, 4).map(x => x[0])
 const own = () => mistakes().map(m => m.right).concat(topicItems(L.grammar[0]).map(x => x.right)).filter(s => /^[\x20-\x7e]+$/.test(s))
-const loadT = id => {
-  const l = L.typing.find(x => x.id === id) || (S.typ.n < L.typing.length - 1 ? L.typing[S.typ.n] : pick(L.typing.slice(3), 1)[0])
-  let text
-  if (l.id === 'own') { text = ''; for (const s of own().sort(() => Math.random() - .5)) if (text.length < 110) text += (text ? ' ' : '') + (/[.?!]$/.test(s) ? s : s + '.') }
-  else if (l.s) text = pick(l.s, l.id === 'biz' ? 2 : 3).join(' ')
-  else { const wk = weak(), h = l.w.filter(w => wk.some(k => w.includes(k))); text = [...pick(h, h.length ? 6 : 0), ...pick(l.w, h.length ? 16 : 22)].join(' ') }
-  T = { l: l.id, text, i: 0, miss: 0, t0: 0, bad: false, res: null }
+const TEXTS = [['en', 'English'], ...Object.entries(L.code).map(([k, x]) => [k, x.name])]
+
+// Results: one list for each test, lesson or drill, newest last
+const hist = h => S.typ.h[h] || []
+const avg5 = h => { const a = hist(h).slice(-5); return a.length ? Math.round(mean(a.map(x => x.w))) : 0 }
+const usual = k => [60, 30, 120].map(s => avg5(k + '-' + s)).find(Boolean) || 0
+// Two keys pressed one after the other, and how long that usually takes you
+const slowPairs = () => {
+  const a = Object.entries(S.typ.p).filter(([, v]) => v.n >= 4); if (a.length < 8) return []
+  const mid = a.map(x => x[1].m).sort((x, y) => x - y)[a.length >> 1]
+  return a.filter(([, v]) => v.m > mid * 1.3).sort((x, y) => y[1].m - x[1].m).slice(0, 6).map(x => x[0])
 }
+
+// Places you have to type. The indent of a code line is skipped, as in a code editor.
+const slots = s => { const o = []; let ind = false; for (let i = 0; i < s.length; i++) { if (ind && s[i] === ' ') continue; ind = s[i] === '\n'; o.push(i) } return o }
+const textsOf = k => k === 'en' ? [...L.sent, ...L.typing.filter(x => x.id === 'biz' || x.id === 'pro').flatMap(x => x.s)] : L.code[k].s
+const addText = len => { const sep = T.code ? '\n\n' : ' '; while (T.text.length < len) { if (!T.bag.length) T.bag = mix(textsOf(T.k)); T.text += (T.text ? sep : '') + T.bag.pop() } T.ix = slots(T.text) }
+const fresh = o => {
+  T = { m: 'test', l: '', x: '', k: '', h: '', text: '', ix: [], bag: [], n: 0, miss: 0, err: [], t0: 0, last: 0, bad: false, secs: 0, code: false, kd: 0, ro: 0, pace: 0, res: null, ...o }
+  if (T.k) addText(T.secs * 12); T.ix = slots(T.text)
+}
+const loadTest = () => { const k = S.set.tk, h = k + '-' + S.set.ts; fresh({ m: 'test', k, h, secs: S.set.ts, code: k !== 'en', pace: avg5(h) }) }
+const loadT = id => {
+  const l = L.typing.find(x => x.id === id) || (S.typ.n < L.typing.length - 1 ? L.typing[S.typ.n] : pick(L.typing.slice(3), 1)[0]), code = l.g === 'Coding'
+  let text
+  if (l.id === 'own') { text = ''; for (const s of mix(own())) if (text.length < 110) text += (text ? ' ' : '') + (/[.?!]$/.test(s) ? s : s + '.') }
+  else if (code) text = mix(l.s).slice(0, 4).flatMap(x => Array(l.rep || 1).fill(x)).join('\n')
+  else if (l.s) text = mix(l.s).slice(0, l.id === 'biz' ? 2 : 3).join(' ')
+  else { const wk = weak(), hard = l.w.filter(w => wk.some(k => w.includes(k))); text = [...pick(hard, hard.length ? 6 : 0), ...pick(l.w, hard.length ? 16 : 22)].join(' ') }
+  fresh({ m: 'lesson', l: l.id, h: 'l-' + l.id, text, code })
+}
+const pairText = () => {
+  const words = [...new Set([...L.typing.flatMap(x => x.w || x.s), ...L.sent, ...Object.values(L.code).flatMap(x => x.s)].join('\n').split(/\s+/))].filter(w => w.length > 1 && w.length < 24)
+  return mix(slowPairs().flatMap(p => { const w = words.filter(x => x.includes(p)).sort((a, b) => a.length - b.length).slice(0, 12); return pick(w.length ? w : [p], 5) })).join(' ')
+}
+const loadX = id => {
+  const x = L.tricks.find(t => t.id === id), k = S.set.tk, o = { m: 'trick', x: id, h: 'x-' + id, secs: x.secs }
+  const fill = (a, sep = ' ') => { let s = ''; while (s.length < x.secs * 12) s += (s ? sep : '') + mix(a).join(sep); return s }
+  if (id === 'look') o.text = fill(L.typing.find(l => l.id === 'com').w)
+  else if (id === 'one') o.text = fill(['frf ftf fgf fvf fbf', 'juj jyj jhj jmj jnj', 'ded dcd ded', 'kik k,k kik', 'sws sxs sws', 'lol l.l lol', 'aqa aza aqa', ';p; ;/; ;p;'])
+  else if (id === 'over') o.text = fill(L.alt)
+  else if (id === 'ahead') o.k = 'en'
+  else if (id === 'pairs') o.text = pairText()
+  else if (id === 'chunk') { o.text = fill(L.typing.find(l => l.id === 'chunk').s, '\n'); o.code = true }
+  else { o.k = k; o.code = k !== 'en'; o.h += '-' + k; if (id === 'burst') o.pace = Math.round((usual(k) || 22) * 1.15) }
+  fresh(o)
+}
+const again = () => T.m === 'lesson' ? loadT(T.l) : T.m === 'trick' && T.x ? loadX(T.x) : loadTest()
+
+const spent = () => T.t0 ? (Math.min(Date.now(), T.secs ? Infinity : T.last + 5000) - T.t0) / 1000 : 0
+const rightPct = () => { const n = T.n + (T.bad ? 1 : 0); return n ? Math.max(0, Math.round(100 * (n - T.miss) / n)) : 100 }
+const paceAt = () => T.pace ? T.ix[Math.floor(T.pace * 5 * spent() / 60)] ?? -1 : -1
 const paintT = () => {
   const a = $('#ttext'); if (!a) return
-  a.innerHTML = `<span class="d">${esc(T.text.slice(0, T.i))}</span><span class="c ${T.bad ? 'x' : ''}">${esc(T.text[T.i] ?? '') || '&nbsp;'}</span>${esc(T.text.slice(T.i + 1))}`
-  const [k, sh] = keyOf(T.text[T.i] ?? ''), f = k === ' ' ? 4 : FING.findIndex(x => x.includes(k))
+  const at = T.ix[T.n] ?? T.text.length, cur = T.text[at] ?? '', pace = paceAt(), mark = {}
+  T.err.forEach(i => mark[i] = 'e'); if (pace >= 0) mark[pace] = (mark[pace] || '') + ' p'
+  const part = (from, to) => { let h = '', i = from; for (const k of Object.keys(mark).map(Number).filter(k => k >= from && k < to).sort((x, y) => x - y)) { h += esc(T.text.slice(i, k)) + `<span class="${mark[k]}">${esc(T.text[k])}</span>`; i = k + 1 } return h + esc(T.text.slice(i, to)) }
+  a.dataset.pace = pace
+  a.innerHTML = `<span class="d">${part(0, at)}</span><span class="c ${T.bad ? 'x' : ''} ${pace === at ? 'p' : ''}">${cur === '\n' ? '↵' : esc(cur) || '&nbsp;'}</span>${cur === '\n' ? '\n' : ''}${part(at + 1, T.text.length)}`
+  const win = a.parentElement, c = a.querySelector('.c'), lh = parseFloat(getComputedStyle(win).lineHeight)
+  win.scrollTop = Math.max(0, Math.floor((c.offsetTop + c.offsetHeight / 2) / lh) - 1) * lh
+  const [k, sh] = keyOf(cur), f = k === ' ' ? 4 : FING.findIndex(x => x.includes(k))
   document.querySelectorAll('.kb .on, .hands .on').forEach(e => e.classList.remove('on'))
   document.querySelectorAll('.kb [data-k]').forEach(e => { if (e.dataset.k === k || (sh && e.dataset.k === (f < 5 ? 'shR' : 'shL'))) e.classList.add('on') })
   const fs = document.querySelectorAll('.hands i'); if (k) { fs[f]?.classList.add('on'); if (sh) fs[f < 5 ? 9 : 0]?.classList.add('on') }
-  const n = $('#finger'); if (n) n.textContent = !k ? '' : `Next: ${k === ' ' ? 'space' : T.text[T.i]} with your ${FNAME[f] || 'nearest finger'}${sh ? ', and hold Shift with the other hand' : ''}`
+  const n = $('#finger'); if (n) n.textContent = !k ? '' : `Next: ${k === ' ' ? 'space' : k === '\n' ? 'Enter' : cur} with your ${FNAME[f] || 'nearest finger'}${sh ? ', and hold Shift with the other hand' : ''}`
+  figs()
+}
+const figs = () => {
+  const c = $('#tclock'); if (!c) return
+  const s = spent()
+  c.textContent = mmss(T.secs ? Math.ceil(T.secs - s) : s)
+  $('#twpm').textContent = s > 2 ? Math.round(T.n / 5 / s * 60) : '0'
+  $('#tacc').textContent = rightPct() + '%'
+  $('#tbar').style.width = Math.min(100, 100 * (T.secs ? s / T.secs : T.n / Math.max(1, T.ix.length))) + '%'
+  $('.ty').classList.toggle('run', !!T.t0)
 }
 const typeCh = c => {
-  if (T.res || T.i >= T.text.length) return
-  if (!T.t0) T.t0 = Date.now()
-  const want = T.text[T.i], k = keyOf(want)[0], o = S.keys[k] ??= { h: 0, m: 0 }
-  if (c === want) { o.h++; T.i++; T.bad = false } else { if (!T.bad) { o.m++; T.miss++ } T.bad = true }
-  if (T.i >= T.text.length) {
-    const min = Math.max(.02, (Date.now() - T.t0) / 6e4), wpm = Math.round(T.text.length / 5 / min), acc = Math.round(100 * (T.text.length - T.miss) / T.text.length)
-    const d = day(), idx = L.typing.findIndex(x => x.id === T.l), goal = [0, 0, 20, 30][S.set.level], up = acc >= 95 && wpm >= goal && idx === S.typ.n && idx < L.typing.length - 1
-    if (acc >= 85) d.wpm = Math.max(d.wpm || 0, wpm)
-        if (up) S.typ.n++
-    S.typ.t = Date.now(); T.res = { wpm, acc, up, goal }
-    gain(acc >= 95 ? 15 : 8, 'ta', ...(T.miss ? [] : ['tc'])); draw(); $('#tnext')?.focus(); return
-  }
+  if (T.res || T.n >= T.ix.length) return
+  const now = Date.now(), i = T.ix[T.n], want = T.text[i], gap = now - T.last
+  if (!T.t0) { if (c !== want && /\s/.test(c)) return; T.t0 = now }
+  else if (T.secs ? now - T.t0 >= T.secs * 1000 : gap > 5000 && (T.t0 += gap - 5000, false)) return finish()
+  const k = keyOf(want)[0], o = S.keys[k === '\n' ? 'enter' : k] ??= { h: 0, m: 0 }
+  if (c === want) {
+    const was = T.text[i - 1] ?? ' ', two = was + want
+    if (!T.bad && T.n && T.ix[T.n - 1] === i - 1 && !/\s/.test(two) && !T.err.includes(i - 1) && gap < 1500) {
+      const p = S.typ.p[two] ??= { n: 0, m: 0 }; p.n++; p.m = Math.round(p.m + (gap - p.m) * Math.max(1 / p.n, .12))
+    }
+    o.h++; T.n++; T.bad = false
+  } else { if (!T.bad) { o.m++; T.miss++; T.err.push(i) } T.bad = true }
+  T.last = now
+  if (T.k && T.secs && T.ix.length - T.n < 150) addText(T.text.length + 400)
+  if (T.n >= T.ix.length) return finish()
   paintT()
 }
-const vTyping = () => {
-  if (!T.l) loadT()
-  const l = L.typing.find(x => x.id === T.l), r = T.res, key = (c, cls = '', lab = c) => `<span data-k="${esc(c)}" class="${cls} ${/[fj]/.test(c) && c.length === 1 ? 'f' : ''}">${esc(lab)}</span>`
-  return `<div class="wrap stack">
-    <div class="chips" role="group" aria-label="Typing lesson">${L.typing.map((x, i) => `<button data-a="lesson" data-v="${x.id}" aria-pressed="${x.id === T.l}">${esc(x.name)}</button>`).join('')}</div>
-    <div class="line" style="justify-content:space-between"><p>${esc(l.note)}. Do not look at your hands.</p><button data-a="newT">New text</button></div>
-    ${r ? `<div class="res" role="status"><div class="nums"><div><b>${r.wpm}</b>words a minute</div><div><b>${r.acc}%</b>correct keys</div><div><b>${T.miss}</b>${T.miss === 1 ? 'mistake' : 'mistakes'}</div></div>
-      <p>${r.up ? 'You passed this lesson. The next one is open for your daily session.' : r.acc >= 95 ? r.wpm < r.goal ? `Very clean typing. On ${lvName()}, pass a lesson with ${r.goal} words a minute.` : 'Very clean typing. Now try a little faster.' : 'Go slower and aim for 95% correct. Speed comes later.'}${weak().length ? ` Your hardest keys: <b>${weak().map(k => k.toUpperCase()).join(', ')}</b>.` : ''}</p>
-      <div class="line"><button class="go" id="tnext" data-a="nextT">${r.up ? 'Next lesson' : 'Next text'}</button></div></div>`
-    : `<div class="type"><div id="ttext"></div><input id="tin" type="text" aria-label="Type the text shown" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div><p id="finger" class="mut" style="min-height:1.55em"></p>`}
-    <div class="kb" aria-hidden="true"><div>${[...ROWS[0]].map(c => key(c)).join('')}</div><div>${[...ROWS[1]].map(c => key(c)).join('')}</div><div>${[...ROWS[2]].map(c => key(c)).join('')}</div><div>${key('shL', 'w', 'shift')}${[...ROWS[3]].map(c => key(c)).join('')}${key('shR', 'w', 'shift')}</div><div>${key(' ', 'w sp', 'space')}</div></div>
-    <div class="hands" aria-hidden="true"><div>${[34, 50, 58, 50, 30].map(h => `<i style="height:${h}px"></i>`).join('')}</div><div>${[30, 50, 58, 50, 34].map(h => `<i style="height:${h}px"></i>`).join('')}</div></div></div>`
+const finish = () => {
+  const s = Math.max(1, T.secs ? Math.min(T.secs, spent()) : spent()), w = Math.round(T.n / 5 / s * 60), a = rightPct(), h = T.h
+  if (T.n < 10) { toast('That was too short to measure. Try again.'); again(); draw(); $('#tin')?.focus(); return }
+  const prev = hist(h).slice(-5), idx = L.typing.findIndex(x => x.id === T.l), l = L.typing[idx], y = S.typ, d = day()
+  const goal = [0, 0, 20, 30][S.set.level] * (l?.g === 'Coding' ? .7 : 1), r = { w, a, prev, avg: avg5(h), pa: prev.length ? Math.round(mean(prev.map(x => x.a))) : 0, miss: T.miss, at: Date.now(), over: T.kd >= 20 ? Math.round(100 * T.ro / T.kd) : null, goal: Math.round(goal), skip: a < 70 }
+  r.diff = prev.length ? w - r.avg : 0; const lim = Math.max(2, Math.round(r.avg * .04)); r.way = !prev.length ? 'first' : r.diff >= lim ? 'up' : r.diff <= -lim ? 'down' : 'same'
+  if (!r.skip) {
+    r.best = prev.length > 0 && w > (y.b[h] || 0); y.b[h] = Math.max(y.b[h] || 0, w)
+    y.h[h] = [...hist(h), { t: r.at, w, a }].slice(-20)
+    if (T.m !== 'trick' && a >= 85) { d.wpm = Math.max(d.wpm || 0, w); if (T.code) d.cw = Math.max(d.cw || 0, w) }
+    r.up = T.m === 'lesson' && a >= 95 && w >= r.goal && idx === y.n && idx < L.typing.length - 1; if (r.up) y.n++
+  }
+  const ps = Object.entries(y.p); if (ps.length > 300) y.p = Object.fromEntries(ps.sort((x, z) => z[1].n - x[1].n).slice(0, 300))
+  y.t = r.at; T.res = r; T.bag = []
+  gain(r.skip ? 1 : (a >= 95 ? 15 : 8) / (T.secs === 15 ? 3 : 1) | 0, 'ta', ...(T.miss || T.n < 60 ? [] : ['tc']), ...(r.way === 'up' && T.m === 'test' && !r.skip ? ['tb'] : [])); draw()
+  setTimeout(() => { if (view === 'typing' && T.res === r && document.activeElement === document.body) $('#tnext')?.focus({ preventScroll: true }) }, 1200)
 }
+
+// What to practise after a result
+const advice = r => {
+  const ps = slowPairs(), x = T.x
+  if (r.a < 93 && x !== 'clean') return ['clean', `You got ${r.a}% right. Slow down a little first. Speed comes back quickly.`]
+  if (ps.length > 2 && x !== 'pairs') return ['pairs', 'These pairs slow you down the most:', ps]
+  if (r.over !== null && r.over < 20 && r.w >= 35 && x !== 'over') return ['over', `You overlapped ${r.over}% of your keys. Fast typists overlap 40 to 70%.`]
+  if (T.code && x !== 'chunk') return ['chunk', 'Learn the lines you use in every program as one movement.']
+  return x === 'burst' ? ['look', 'Now check that your eyes stay on the screen.'] : ['burst', 'Your typing is clean. Now push your speed for 15 seconds.']
+}
+// Columns for the last results, with a line for their average
+const when = t => { const d = new Date(t); return ymd(d) === today() ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : d.toLocaleDateString('en', { day: 'numeric', month: 'short' }) }
+const vCols = (prev, now) => {
+  const all = now ? [...prev, now] : prev, high = Math.max(10, ...all.map(x => x.w)) * 1.12, avg = prev.length ? Math.round(mean(prev.map(x => x.w))) : 0
+  return `<div class="cols"><div class="plot">${all.map(x => `<div title="${x.w} words a minute, ${x.a}% correct"><b>${x.w}</b><i class="${x === now ? 'now' : ''}" style="height:${Math.round(100 * x.w / high)}%"></i></div>`).join('')}${avg ? `<s style="bottom:${100 * avg / high}%"></s><em style="bottom:${100 * avg / high}%">Average ${avg}</em>` : ''}</div>
+    <div class="xl">${all.map(x => `<div>${x === now ? '<b>Now</b>' : when(x.t)}<br>${x.a}%</div>`).join('')}</div></div>`
+}
+const vResT = r => {
+  const n = r.prev.length, many = n === 1 ? 'your last result' : `your last ${n} results`
+  const head = r.skip ? 'Not counted' : r.way === 'first' ? 'This is your starting speed' : r.way === 'same' ? `About the same as ${many}` : `${Math.abs(r.diff)} ${r.way === 'up' ? 'faster' : 'slower'} than ${many}`
+  const acc = r.a - r.pa, l = L.typing.find(x => x.id === T.l)
+  const sub = r.skip ? 'Fewer than 70% of your keys were right. Go slower and try again.' : r.way === 'first' ? 'Do it again, and you will see if you improve.'
+    : `${r.way === 'down' ? 'One slow result is normal. Look at the average, not at one test. ' : ''}${acc >= 2 ? `${r.way === 'up' ? 'You also' : 'You'} made fewer mistakes: ${r.a}% correct, up from ${r.pa}%.` : acc <= -2 ? `${r.way === 'down' ? 'You also' : 'But you'} made more mistakes: ${r.a}% correct, down from ${r.pa}%.` : 'Your accuracy stayed about the same.'}`
+  const pass = T.m === 'lesson' ? r.up ? 'You passed this lesson.' : r.a < 95 ? 'To pass a lesson, get 95% correct.' : r.w < r.goal ? `On ${lvName()}, pass this lesson with ${r.goal} words a minute.` : '' : ''
+  const next = T.m === 'lesson' ? r.up ? 'Next lesson' : 'Next text' : T.m === 'test' ? sess ? 'Practise a lesson' : 'Test again' : 'Do it again'
+  return `<div class="paper out" role="status"><div class="stack"><div class="wpm"><b>${r.w}</b><span>words a minute${r.best ? '<mark>Your best</mark>' : ''}</span></div>
+      <h2 class="${r.way === 'up' ? 'good' : ''}">${r.way === 'up' ? '▲ ' : r.way === 'down' ? '▼ ' : ''}${head}</h2><p>${sub} ${pass}</p>
+      <ul class="tri"><li><b>${r.a}%</b>correct</li><li><b>${r.miss}</b>${r.miss === 1 ? 'mistake' : 'mistakes'}</li>${r.over !== null ? `<li><b>${r.over}%</b>keys overlapped</li>` : ''}</ul>
+      <div class="line"><button class="go" id="tnext" data-a="nextT">${next}</button>${T.m === 'trick' ? '<button data-a="tmode" data-v="test">Take a timed test</button>' : ''}</div></div>
+    ${n && !r.skip ? `<figure><figcaption>Words a minute, ${esc(T.m === 'test' ? TEXTS.find(k => k[0] === T.k)[1] + ', ' + secName(T.secs) : l?.name || L.tricks.find(x => x.id === T.x)?.name)}<span class="ap">Average before: ${r.avg}</span></figcaption>${vCols(r.prev, { w: r.w, a: r.a, t: r.at })}</figure>` : ''}</div>`
+}
+const secName = s => s === 60 ? '1 minute' : s === 120 ? '2 minutes' : s + ' seconds'
+const seg = (label, act, list, on) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, n]) => `<button data-a="${act}" data-v="${v}" aria-pressed="${String(v) === String(on)}">${n}</button>`).join('')}</div>`
+const vKeys = () => {
+  const bad = T.res ? Object.entries(S.keys).filter(([, v]) => v.m >= 3 && missRate(v) > .08).map(x => x[0] === 'enter' ? '\n' : x[0]) : []
+  const key = (c, cls = '', lab = c) => `<span data-k="${esc(c)}" class="${cls} ${/^[fj]$/.test(c) ? 'f' : ''} ${bad.includes(c) ? 'hot' : ''}">${esc(lab)}</span>`
+  return `<div class="kb" aria-hidden="true"><div>${[...ROWS[0]].map(c => key(c)).join('')}</div><div>${[...ROWS[1]].map(c => key(c)).join('')}</div><div>${[...ROWS[2]].map(c => key(c)).join('')}${key('\n', 'w', 'enter')}</div><div>${key('shL', 'w', 'shift')}${[...ROWS[3]].map(c => key(c)).join('')}${key('shR', 'w', 'shift')}</div><div>${key(' ', 'w sp', 'space')}</div></div>
+    ${T.res ? bad.length ? '<p class="mut mid">Red keys are the ones you miss most.</p>' : '' : `<div class="hands" aria-hidden="true"><div>${[34, 50, 58, 50, 30].map(h => `<i style="height:${h}px"></i>`).join('')}</div><div>${[30, 50, 58, 50, 34].map(h => `<i style="height:${h}px"></i>`).join('')}</div></div><p id="finger" class="mut mid" style="min-height:1.55em"></p>`}`
+}
+const vStage = () => `<div class="figs"><div class="t"><b id="tclock">0:00</b></div><div><b id="twpm">0</b><span>words a minute</span></div><div><b id="tacc">100%</b><span>correct</span></div></div>
+  <div class="tbar"><i id="tbar"></i></div>
+  <div class="type paper"><div class="win ${T.code ? 'code' : ''} ${T.secs ? '' : 'auto'}"><div id="ttext"></div></div><input id="tin" type="text" aria-label="Type the text shown" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <p class="tip">${T.pace ? `The blue line moves at ${T.pace} words a minute${T.m === 'test' ? ', your average' : ''}. ` : ''}Start typing to start the clock. If a key turns red, press the right one to go on.${T.code ? ' Press Enter at ↵.' : ''} Esc gives a new text.</p>`
+const vTyping = () => {
+  if (!T.m || !T.ix) loadTest()
+  const r = T.res, tr = T.m === 'trick', x = L.tricks.find(t => t.id === T.x), l = L.typing.find(t => t.id === T.l), list = tr && !x, noKb = T.x === 'look' || !S.set.kb
+  const tabs = `<div class="tt" role="group" aria-label="Kind of typing practice">${[['test', 'Timed test'], ['lesson', 'Lessons'], ['trick', 'Speed tricks']].map(([k, n]) => `<button data-a="tmode" data-v="${k}" aria-pressed="${T.m === k}">${n}</button>`).join('')}</div>`
+  const opt = T.m === 'test' ? `<div class="line opt">${seg('What to type', 'tkind', TEXTS, S.set.tk)}${seg('Test length', 'tsecs', [[30, '30 sec'], [60, '1 min'], [120, '2 min']], S.set.ts)}</div>`
+    : T.m === 'lesson' ? `<div class="opt"><h2>${esc(l.name)}</h2><p>${esc(l.note)}.</p></div>`
+    : x ? `<div class="opt"><h2>${esc(x.name)}</h2><p>${esc(x.how)}</p></div>`
+    : `<div class="opt stack"><h2>A 5-minute plan for coding speed</h2><ol class="steps">${[['test', 'test', '1 min', 'Take a timed test'], ['trick', 'pairs', '1 min', 'Fix your slow pairs'], ['lesson', 'br', '1 min', 'Brackets'], ['trick', 'chunk', '1 min', 'Code in chunks'], ['test', 'test', '1 min', 'Test again and compare']].map(([a, v, s, n]) => `<li><button data-a="${a === 'test' ? 'tmode' : a}" data-v="${v}"><small>${s}</small>${n}</button></li>`).join('')}</ol><p>Do it every day. A study of keyboard training found that practice spread over many days works better than long sessions.</p></div>`
+  const band = `<div class="field ty"><div class="wrap stack">${tabs}${opt}${list ? '' : r ? vResT(r) : vStage()}</div></div>`
+  if (list) {
+    const ready = slowPairs().length > 0
+    return band + `<div class="wrap stack"><h2>8 ways to type faster</h2><ul class="rows tricks">${L.tricks.map(t => { const h = hist(t.id === 'clean' || t.id === 'burst' ? `x-${t.id}-${S.set.tk}` : 'x-' + t.id), off = t.id === 'pairs' && !ready; return `<li><h3>${esc(t.name)}</h3><div>${esc(t.how)}<br><small>${esc(t.why)}${off ? ' Take two or three timed tests first, so the app can find your pairs.' : h.length ? ` Last time: ${h[h.length - 1].w} words a minute.` : ''}</small></div><button data-a="trick" data-v="${t.id}" ${off ? 'disabled' : ''}>Practise</button></li>` }).join('')}</ul>
+      <p class="mut">Research used: ${Object.values(L.sources).map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join('. ')}.</p></div>`
+  }
+  const past = hist(T.h).slice(-5)
+  let side
+  if (r) { const [id, why, ps] = advice(r), t = L.tricks.find(q => q.id === id); side = `<h2>Do this next</h2><h3>${esc(t.name)}</h3><p>${esc(why)}</p>${ps ? `<ul class="pairs">${ps.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}<div class="line"><button data-a="trick" data-v="${id}">Practise this</button></div>` }
+  else side = `${x ? `<h2>${esc(x.goal)}</h2><p>${esc(x.why)}</p>` : ''}${past.length ? `<figure><figcaption>${past.length === 1 ? 'Your last result' : `Your last ${past.length} results`}<span class="ap">Average: ${avg5(T.h)}</span></figcaption>${vCols(past)}</figure>` : x ? '' : `<h2>Set your starting speed</h2><p>Your first result is your start. After that, each result is compared with your last 5.</p>`}`
+  const lessons = T.m !== 'lesson' ? '' : `<section class="stack"><h2>All lessons</h2><div class="lessons">${['Keys', 'English', 'Coding'].map(g => `<div><h3>${g}</h3>${L.typing.map((q, i) => ({ q, i })).filter(o => o.q.g === g).map(({ q, i }) => `<button data-a="lesson" data-v="${q.id}" aria-pressed="${q.id === T.l}"><span>${esc(q.name)}</span><small>${S.typ.b['l-' + q.id] ? 'best ' + S.typ.b['l-' + q.id] : i < S.typ.n ? 'passed' : ''}</small></button>`).join('')}</div>`).join('')}</div></section>`
+  return band + `<div class="wrap stack" style="gap:40px"><div class="two wide"><section class="stack">${noKb && !r ? `<p class="mut mid">The keyboard is hidden. Trust your fingers.</p>` : vKeys()}${T.x === 'look' ? '' : `<div class="line" style="justify-content:center"><button class="text" data-a="kb">${S.set.kb ? 'Hide the keyboard' : 'Show the keyboard'}</button></div>`}</section><aside class="stack">${side}</aside></div>${lessons}</div>`
+}
+setInterval(() => {
+  if (view !== 'typing' || !T.t0 || T.res) return
+  if (T.secs) {
+    if (Math.min(Date.now(), T.t0 + T.secs * 1000) - T.last > 8000) { toast('You stopped typing, so this one was not counted.'); again(); draw(); $('#tin')?.focus(); return }
+    if (spent() >= T.secs) return finish()
+  }
+  if (T.pace && String(paceAt()) !== $('#ttext')?.dataset.pace) paintT(); else figs()
+}, 100)
+// Keys that are still down when the next one is pressed
+const down = new Map()
+addEventListener('blur', () => down.clear())
+document.addEventListener('keyup', e => down.delete(e.code))
 
 // ---------- writing ----------
 const KINDS = { message: 'Chat message', email: 'Work email', ad: 'Ad or post', pitch: 'Pitch' }
@@ -684,7 +839,7 @@ const startSess = () => {
 }
 const openStep = () => {
   const k = sess.steps[sess.i][0]
-  if (k === 'grammar') loadG(); if (k === 'accent') loadA(); if (k === 'speaking') loadP(); if (k === 'typing') loadT()
+  if (k === 'grammar') loadG(); if (k === 'accent') loadA(); if (k === 'speaking') loadP(); if (k === 'typing') hist(S.set.tk + '-' + S.set.ts).some(x => ymd(new Date(x.t)) === today()) ? loadT() : loadTest()
   go(k)
 }
 const nextStep = () => {
@@ -725,13 +880,15 @@ const draw = () => {
 }
 const show = v => {
   if (Ear.on) Ear.stop(); Rec.drop(); A.rec = false; Say.stop()
-  view = v; draw(); scrollTo(0, 0)
+  view = v; if (v === 'typing' && T.t0 && !T.res) again(); draw(); scrollTo(0, 0)
   if (v === 'typing') $('#tin')?.focus(); if (v === 'grammar') $('#gin')?.focus()
   $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
 }
 const go = v => { if (location.hash.slice(1) === v) show(v); else location.hash = v }
 addEventListener('hashchange', () => { const h = location.hash.slice(1); show(SCREEN[h] ? h : 'today') })
 
+const toType = () => { draw(); scrollTo(0, 0); $('#tin')?.focus({ preventScroll: true }) }
+const keepT = () => { S.set.t = Date.now(); Sync.save('profile'); loadTest(); toType() }
 const ACT = {
   view: v => go(v), start: startSess, nextStep, quit: () => endSess(false), undone: () => { done = null; draw() },
   level: v => { if (Ear.on) Ear.stop(); S.set.level = +v; S.set.t = Date.now(); Sync.save('profile'); G.items = []; A.set = null; P.p = null; P.chain = false; draw() },
@@ -749,8 +906,10 @@ const ACT = {
   nextP: () => { if (Ear.on) Ear.stop(); if (stepOver()) return; S.spk[P.p] = { t: Date.now() }; Sync.save('profile'); loadP(); draw() },
   chain: () => { P = { ...P, ask: P.fb.reply, chain: true, txt: '', secs: 0, fb: null, err: '' }; draw(); scrollTo(0, 0) },
   sample: () => { P.sample = true; draw() },
-  lesson: v => { loadT(v); draw(); $('#tin')?.focus() }, newT: () => { loadT(T.l); draw(); $('#tin')?.focus() },
-  nextT: () => { if (stepOver()) return; loadT(T.res?.up ? null : T.l); draw(); $('#tin')?.focus() },
+  tmode: v => { v === 'test' ? loadTest() : v === 'lesson' ? loadT() : fresh({ m: 'trick' }); toType() }, tkind: v => { S.set.tk = v; keepT() }, tsecs: v => { S.set.ts = +v; keepT() },
+  lesson: v => { loadT(v); toType() }, trick: v => { if (v === 'pairs' && !slowPairs().length) return toast('Take two or three timed tests first, so the app can find your slow pairs.'); loadX(v); toType() },
+  kb: () => { S.set.kb = S.set.kb ? 0 : 1; S.set.t = Date.now(); Sync.save('profile'); draw(); $('#tin')?.focus({ preventScroll: true }) },
+  nextT: () => { if (stepOver()) return; T.m === 'test' && sess ? loadT() : T.m === 'lesson' && T.res?.up ? loadT() : again(); toType() },
   kind: v => { W.kind = v; draw() }, fixW, clearW: () => { W = { kind: W.kind, txt: '', fb: null, err: '', busy: false }; draw() },
   copy: v => navigator.clipboard.writeText(v).then(() => toast('Copied'), () => toast('Copy did not work. Select the text and copy it.')),
   drill: () => { loadG(null, true); go('grammar') },
@@ -769,6 +928,14 @@ document.addEventListener('compositionend', e => { if (e.target.id === 'tin') { 
 document.addEventListener('paste', e => { if (e.target.id === 'tin') e.preventDefault() })
 document.addEventListener('keydown', e => {
   active = Date.now()
+  if (view === 'typing') {
+    if (T.res) { if (Date.now() - T.res.at < 1200 && /^( |Enter)$/.test(e.key)) e.preventDefault(); return } // you may still be typing when time is up
+    if (e.target.id !== 'tin' || e.metaKey || e.ctrlKey || e.isComposing) return
+    if (e.key === 'Escape') { again(); draw(); $('#tin')?.focus() }
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) typeCh('\n') }
+    if (!e.repeat && (e.key.length === 1 || e.key === 'Enter')) { const now = Date.now(); for (const [c, t] of down) if (now - t > 700) down.delete(c); T.kd++; if (down.size) T.ro++; down.set(e.code, now) }
+    return
+  }
   if (view !== 'grammar' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
   if (e.key === 'Enter' && !e.shiftKey && !e.target.closest('button, a, select')) { e.preventDefault(); G.res ? nextG() : $('#gin') && answer($('#gin').value) }
   else if (/^[1-3]$/.test(e.key) && !G.res && G.items[G.i]?.kind === 'c' && +e.key <= G.items[G.i].opts.length) answer(+e.key - 1)
@@ -808,5 +975,5 @@ if (window.claude?.use) {
   claude.use('dictation').then(d => { if (d) Ear.hook(d); Ear.settled = true; redraw(['accent', 'speaking']) }, () => { Ear.settled = true })
   Sync.open().catch(() => {})
 }
-window.__ec = { get S() { return S }, state, norm, spoken, align, redpen, judge, Rec, topicItems, AI, Ear, Say, Sync } // for tests
+window.__ec = { get S() { return S }, state, norm, spoken, align, redpen, judge, Rec, pack, unpack, typeCh, slowPairs, get T() { return T }, topicItems, AI, Ear, Say, Sync } // for tests
 }
