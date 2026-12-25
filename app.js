@@ -12,7 +12,7 @@ const MIC = icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11
 const EAR = icon('<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>')
 
 // ---------- saved progress ----------
-const blank = () => ({ set: { goal: 'interview', lang: '', explain: 'en', mins: 10, voice: '', level: 2, tk: 'cpp', ts: 60, kb: 1, t: 0 }, gram: {}, keys: {}, acc: {}, spk: {}, typ: { n: 0, t: 0, h: {}, b: {}, p: {} }, ach: {}, days: {}, mis: {} })
+const blank = () => ({ set: { goal: 'interview', lang: '', explain: 'en', mins: 10, voice: '', level: 2, tk: 'cpp', ts: 60, kb: 1, t: 0 }, gram: {}, keys: {}, acc: {}, spk: {}, typ: { n: 0, t: 0, h: {}, b: {}, p: {}, s: {} }, ach: {}, days: {}, mis: {} })
 let S = blank()
 try { S = { ...blank(), ...JSON.parse(localStorage.getItem('ec-state') || '{}') }; S.set = { ...blank().set, ...S.set }; S.typ = { ...blank().typ, ...S.typ } } catch {}
 const day = () => S.days[today()] ??= { sec: 0, gr: 0, gt: 0, ah: 0, at: 0, sp: 0, wpm: 0, ta: 0 }
@@ -59,6 +59,7 @@ const Sync = {
       y.n = Math.max(y.n || 0, z.n || 0); y.t = Math.max(y.t || 0, z.t || 0)
       for (const k in z.h || {}) y.h[k] = [...new Map([...z.h[k], ...(y.h[k] || [])].map(x => [x.t, x])).values()].sort((a, b) => a.t - b.t).slice(-20)
       for (const k in z.b || {}) y.b[k] = Math.max(y.b[k] || 0, z.b[k])
+      for (const k in z.s || {}) y.s[k] = Math.max(y.s[k] || 0, z.s[k])
       for (const k in z.p || {}) if (!y.p[k] || z.p[k].n > y.p[k].n) y.p[k] = { ...z.p[k] }
     } else if (kind === 'days') {
       for (const k in r.d || {}) { const a = S.days[k] ??= {}; for (const f in r.d[k]) a[f] = Math.max(a[f] || 0, r.d[k][f] || 0) }
@@ -285,7 +286,8 @@ const toast = (msg, act, fn) => {
 // ---------- difficulty, points and awards ----------
 const LEVELS = [[1, 'Basic'], [2, 'Medium'], [3, 'Hard']]
 const lvName = () => LEVELS.find(x => x[0] === S.set.level)[1]
-const levelChips = () => `<div class="chips" role="group" aria-label="Difficulty">${LEVELS.map(([n, t]) => `<button data-a="level" data-v="${n}" aria-pressed="${S.set.level === n}">${t}</button>`).join('')}</div>`
+const levelSeg = () => seg('Difficulty', 'level', LEVELS, S.set.level)
+const band = (html, cls = '') => `<div class="field ${cls}"><div class="wrap stack">${html}</div></div>`
 const topics = () => L.grammar.filter(t => t.l === S.set.level)
 const tot = f => Object.values(S.days).reduce((a, d) => a + (d[f] || 0), 0)
 const top = f => Object.values(S.days).reduce((a, d) => Math.max(a, d[f] || 0), 0)
@@ -314,6 +316,8 @@ const AWARDS = [
   ['wpm45', '45 wpm', 'Office speed', 'Type 45 words a minute', () => top('wpm'), 45],
   ['code25', '25 code', 'Code hands', 'Type code at 25 words a minute', () => top('cw'), 25],
   ['beat5', '5 wins', 'Faster again', 'Beat the average of your last tests 5 times', () => tot('tb'), 5],
+  ['home5', 'home', 'Home row', 'Get a star on all 5 home row steps', () => L.keys.slice(0, 5).filter(x => stars(x.id)).length, 5],
+  ['keys25', '25 keys', 'No looking down', 'Get a star on every step in Learn keys', () => L.keys.filter(x => stars(x.id)).length, 25],
   ['clean5', '100%', 'No typos', 'Finish 5 typing texts with no mistakes', () => tot('tc'), 5]
 ]
 const gain = (points, ...counts) => {
@@ -326,10 +330,14 @@ const gain = (points, ...counts) => {
 }
 const stamp = (a, on) => `<svg class="stamp ${on ? 'on' : ''}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="39"/>${a[1].split(' ').map((w, i, x) => `<text x="50" y="${x.length > 1 ? i ? 72 : 52 : 61}" font-size="${i ? 20 : w.length > 3 ? 25 : 32}">${esc(w)}</text>`).join('')}</svg>`
 const vAwards = () => {
-  const k = rank(), have = AWARDS.filter(a => S.ach[a[0]]).length
-  return `<div class="field"><div class="wrap stack"><h1>${esc(k.name)}</h1><div class="meter"><i style="width:${k.next ? Math.round(100 * (k.xp - k.from) / (k.next[0] - k.from)) : 100}%"></i></div>
-    <p>${k.xp} points.${k.next ? ` ${k.next[0] - k.xp} more to become a ${esc(k.next[1])}.` : ' You have the highest rank.'} Harder questions give more points.</p></div></div>
-  <div class="wrap stack"><h2>${have} of ${AWARDS.length} awards</h2><ul class="awards">${[...AWARDS].sort((a, b) => !!S.ach[b[0]] - !!S.ach[a[0]]).map(a => { const on = S.ach[a[0]], n = Math.min(a[5], a[4]()); return `<li>${stamp(a, on)}<h3>${esc(a[2])}</h3><small>${esc(a[3])}</small>${on ? `<small class="good">Earned ${new Date(on.t).toLocaleDateString('en', { day: 'numeric', month: 'long' })}</small>` : `<div class="meter"><i style="width:${Math.round(100 * n / a[5])}%"></i></div><small>${n} of ${a[5]}</small>`}</li>` }).join('')}</ul></div>`
+  const k = rank(), have = AWARDS.filter(a => S.ach[a[0]]).sort((a, b) => S.ach[b[0]].t - S.ach[a[0]].t), rest = AWARDS.filter(a => !S.ach[a[0]]).map(a => ({ a, n: Math.min(a[5], a[4]()) })).sort((x, y) => y.n / y.a[5] - x.n / x.a[5])
+  const li = (a, on, n) => `<li>${stamp(a, on)}<div><h3>${esc(a[2])}</h3><small>${esc(a[3])}</small>${on ? `<small class="good">Earned ${new Date(on.t).toLocaleDateString('en', { day: 'numeric', month: 'long' })}</small>` : `<div class="meter"><i style="width:${Math.round(100 * n / a[5])}%"></i></div><small>${n} of ${a[5]}</small>`}</div></li>`
+  return band(`<div class="line spread"><h1>${esc(k.name)}</h1><p><b class="fig">${k.xp}</b> points</p></div>
+    <ol class="ladder">${RANKS.map(([p, n], i) => `<li class="${i < k.i ? 'done' : i === k.i ? 'on' : ''}" style="--w:${i < k.i ? 100 : i === k.i && k.next ? Math.round(100 * (k.xp - k.from) / (k.next[0] - k.from)) : 0}%"><i></i><b>${n}</b><small>${p}</small></li>`).join('')}</ol>
+    <p>${k.next ? `${k.next[0] - k.xp} more points to become a ${esc(k.next[1])}.` : 'You have the highest rank.'} Harder questions give more points.</p>`)
+  + `<div class="wrap stack" style="gap:40px">${rest.length ? `<section class="stack"><h2>Almost yours</h2><ul class="near">${rest.slice(0, 3).map(x => li(x.a, null, x.n)).join('')}</ul></section>` : ''}
+    <section class="stack"><h2>${have.length} of ${AWARDS.length} awards won</h2>${have.length ? `<ul class="awards">${have.map(a => li(a, S.ach[a[0]])).join('')}</ul>` : '<p>Finish one full daily session to win your first award.</p>'}</section>
+    ${rest.length > 3 ? `<section class="stack"><h2>Still to win</h2><ul class="awards">${rest.slice(3).map(x => li(x.a, null, x.n)).join('')}</ul></section>` : ''}</div>`
 }
 
 // ---------- grammar ----------
@@ -368,6 +376,7 @@ const mark = (it, ok) => {
 }
 const nextG = () => {
   if (stepOver()) return
+  if (G.items[G.i]) G.items[G.i].was = G.res?.ok
   G.i++; G.res = null; G.ans = ''
   if (G.i >= G.items.length && sess) loadG()
   draw(); $('#gin')?.focus()
@@ -375,20 +384,21 @@ const nextG = () => {
 const vGrammar = () => {
   if (!G.items.length) loadG()
   const it = G.items[G.i], t = L.grammar.find(x => x.id === (it?.topic || G.topic)), r = G.res
-  const side = `<aside class="stack">
-    ${it?.yours ? `<div class="rule"><h3>Your own mistake</h3><p>${esc(it.why || 'You made this mistake while speaking or writing.')}</p></div>` : t ? `<div class="rule"><h3>${esc(t.name)}</h3><p>${esc(t.rule)}</p><p>${redpen(t.ex[0], t.ex[1])}</p></div>` : ''}
-    <div class="stack" style="gap:10px"><h3>Choose a topic</h3>${levelChips()}<div class="topics">${topics().map(x => `<button data-a="topic" data-v="${x.id}" aria-pressed="${G.topic === x.id}"><span>${esc(x.name)}</span><small>${known(x)} of ${x.q.length} learned</small></button>`).join('')}</div></div></aside>`
-  if (!it) return `<div class="wrap two"><section class="stack"><h1>Topic finished</h1><p>These questions will come back on later days, so you remember them.</p>
-    <div class="line"><button class="go" data-a="nextTopic">Next topic</button>${t && AI.s ? `<button data-a="quiz" ${G.busy ? 'disabled' : ''}>${G.busy ? 'Writing questions…' : 'Make 5 new questions'}</button>` : ''}</div></section>${side}</div>`
+  const top = `<div class="line spread">${levelSeg()}${it ? `<span>Question ${G.i + 1} of ${G.items.length}</span>` : ''}</div><div class="qs" aria-hidden="true">${G.items.map((x, i) => `<i class="${i < G.i ? x.was === false ? 'no' : 'yes' : i === G.i && it ? r ? r.ok ? 'yes' : 'no' : 'on' : ''}"></i>`).join('')}</div>`
+  const under = `<div class="wrap two rev"><section class="stack">${it?.yours ? `<h2>Your own mistake</h2><p class="lead">${esc(it.why || 'You made this mistake while speaking or writing.')}</p>` : t ? `<h2>${esc(t.name)}</h2><p class="lead">${esc(t.rule)}</p><div class="slip"><p class="big">${redpen(t.ex[0], t.ex[1])}</p></div>` : ''}</section>
+    <section class="stack"><h2>${lvName()} topics</h2><div class="tgrid">${topics().map(x => `<button data-a="topic" data-v="${x.id}" aria-pressed="${G.topic === x.id}"><span>${esc(x.name)}</span><span class="dots" role="img" aria-label="${known(x)} of ${x.q.length} learned">${x.q.map((_, i) => `<i class="${i < known(x) ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div></section></div>`
+  if (!it) { const ok = G.items.filter(x => x.was !== false && !x.again).length, all = G.items.filter(x => !x.again).length
+    return band(`${top}<div class="paper ruled stack"><h1>${ok} of ${all} right the first time</h1><p class="lead">These questions will come back on later days, so you remember them.</p>
+    <div class="line"><button class="go" data-a="nextTopic">Next topic</button>${t && AI.s ? `<button data-a="quiz" ${G.busy ? 'disabled' : ''}>${G.busy ? 'Writing questions…' : 'Make 5 new questions'}</button>` : ''}</div></div>`) + under }
   const body = it.kind === 'c'
     ? `<h1 class="q">${esc(it.q).replace('___', '<u></u>')}</h1><div class="opts">${it.opts.map((o, i) => `<button data-a="pick" data-v="${i}" ${r ? 'disabled' : ''} class="${r ? i === it.a ? 'yes' : i === r.pick ? 'no' : '' : ''}"><kbd>${i + 1}</kbd>${esc(o)}</button>`).join('')}</div>`
-    : `<p class="mut">Write this sentence correctly</p><h1 class="q">${esc(it.q)}</h1><textarea id="gin" aria-label="Your correct sentence" spellcheck="false" autocapitalize="off" autocorrect="off" ${r ? 'readonly' : ''}>${esc(G.ans)}</textarea>`
+    : `<p class="mut">Write this sentence correctly</p><h1 class="q">${esc(it.q)}</h1>${r ? '' : `<textarea id="gin" class="ink" rows="2" aria-label="Your correct sentence" placeholder="Write here" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(G.ans)}</textarea>`}`
   const res = !r ? (it.kind === 'f' ? '<div class="line"><button class="go" data-a="check">Check</button><small>or press Enter</small></div>' : '<small>Click an answer, or press its number</small>')
-    : `<div class="res" role="status"><p class="${r.ok ? 'good' : 'bad'}">${r.ok ? 'Correct' : r.caps ? 'Almost. Check your capital letters.' : 'Not yet'}</p>
+    : `<div class="fix" role="status"><p class="${r.ok ? 'good' : 'bad'}">${r.ok ? 'Correct' : r.caps ? 'Almost. Check your capital letters.' : 'Not yet'}</p>
       <p class="right">${it.kind === 'f' ? redpen(r.ok ? it.q : r.mine, r.ok ? r.mine : it.right) : esc(it.right)}</p>
       ${r.ok || !it.why ? '' : `<p>${esc(it.why)}</p>`}
       <div class="line"><button class="go" data-a="nextG">Next</button><button data-a="say" data-v="${esc(it.right)}">${EAR}Listen</button>${!r.ok && it.kind === 'f' && !r.caps ? '<button class="text" data-a="override">My answer is also right</button>' : ''}</div></div>`
-  return `<div class="wrap two"><section class="stack"><small>Question ${G.i + 1} of ${G.items.length}</small>${body}${res}</section>${side}</div>`
+  return band(`${top}<div class="paper ruled stack">${body}${res}</div>`) + under
 }
 
 // ---------- accent ----------
@@ -498,7 +508,7 @@ const vResult = r => {
   const meter = (n, x, say) => `<li><span>${n}</span><div class="meter"><i style="width:${Math.round(100 * x)}%"></i></div><small>${say}</small></li>`
   const cols = r.list.map(([w, ok], i) => { const x = m?.words[i], st = m?.stops.find(y => y.after === i), ex = m?.extra.find(y => y.after === i)
     return `<li class="${x?.strong ? x.hit ? 'st' : 'wk' : ''}">${x ? `<i style="height:${Math.round(14 + 62 * (x.power - lo) / Math.max(.01, hi - lo))}px"></i>` : ''}<span class="${ok ? '' : 'm'}">${esc(w)}</span></li>${st ? `<li class="ps ${st.ok ? 'good' : 'bad'}"><b>/</b><span>${st.ok ? 'pause' : 'no pause'}</span></li>` : ex ? '<li class="ps bad"><b>/</b><span>stopped</span></li>' : ''}` }).join('')
-  return `<div class="res" role="status">${r.score !== undefined ? `<div class="line" style="gap:18px"><b class="score">${r.score}</b><div><b>${r.score >= 85 ? 'Clear and confident' : r.score >= 65 ? 'Good. A few things to fix' : 'Keep practising this one'}</b><br><small>out of 100${r.best ? '. Your best for this sound' : ''}</small></div></div>` : ''}
+  return `<div class="ares" role="status">${r.score !== undefined ? `<div class="line" style="gap:18px"><b class="score">${r.score}</b><div><b>${r.score >= 85 ? 'Clear and confident' : r.score >= 65 ? 'Good. A few things to fix' : 'Keep practising this one'}</b><br><small>out of 100${r.best ? '. Your best for this sound' : ''}</small></div></div>` : ''}
     ${!m && !r.why && r.good !== null ? `<p class="${r.good === r.all ? 'good' : 'bad'}">${r.good === r.all ? 'Every word was clear' : `${r.good} of ${r.all} words were clear`}</p>` : ''}${r.why ? `<p class="bad">${esc(r.why)}</p>` : ''}
     <ol class="bars">${cols}</ol>
     ${m ? `<small>Tall bar = strong word. Yellow words should be the tallest. Red words were too weak.</small>` : ''}
@@ -515,13 +525,10 @@ const vAccent = () => {
       <div class="line"><button data-a="say" data-v="${esc(txt)}">${EAR}Listen</button><button data-a="slow" data-v="${esc(txt)}">Listen slowly</button>${micBtn('checkA', r ? 'Check again' : 'Check my accent')}${Rec.url && !Ear.on && !A.busy ? '<button data-a="mine">Play mine</button>' : ''}</div>
       ${Ear.on ? `<p id="live" class="mut">${esc(A.live) || 'Speak now…'}</p>` : ''}
       ${r ? vResult(r) : ''}<div class="line"><button data-a="nextA" ${r ? 'class="go"' : ''}>Next sentence</button></div>`
-  return `<div class="wrap stack">
-    <div class="line" style="gap:10px 24px">${levelChips()}${s.p ? `<div class="chips" role="group" aria-label="Kind of practice"><button data-a="lines" aria-pressed="${!pairs}">Sentences</button><button data-a="pairs" aria-pressed="${!!pairs}">Sound test</button></div>` : ''}</div>
-    <div class="chips" role="group" aria-label="Sound to practise">${L.accent.map(a => `<button data-a="sound" data-v="${a.id}" aria-pressed="${a.id === A.set}">${esc(a.name)}${S.acc[a.id]?.b ? ` <small>${S.acc[a.id].b}</small>` : ''}</button>`).join('')}</div>
-    <div class="two wide"><section class="stack">${main}${Ear.off ? `<p class="mut">${esc(Ear.off)}</p>` : ''}</section>
-    <aside class="stack"><div class="rule"><h3>${esc(s.name)}</h3><p>${esc(s.tip)}</p></div>
-      ${pairs ? '' : '<div class="rule"><h3>What is checked</h3><p>Which words a listener understands, which words you make strong, where you pause, how much your voice moves, and your speed.</p></div>'}
-      <small>A high score means clear and natural English. You do not need to lose your accent. Your recording stays on this page and is not saved.</small></aside></div></div>`
+  return band(`<div class="line spread">${levelSeg()}${s.p ? `<div class="seg" role="group" aria-label="Kind of practice"><button data-a="lines" aria-pressed="${!pairs}">Sentences</button><button data-a="pairs" aria-pressed="${!!pairs}">Sound test</button></div>` : ''}</div>
+    <div class="sounds" role="group" aria-label="Sound to practise">${L.accent.map(a => `<button data-a="sound" data-v="${a.id}" aria-pressed="${a.id === A.set}">${esc(a.name)}${S.acc[a.id]?.b ? `<b>${S.acc[a.id].b}</b>` : ''}</button>`).join('')}</div>
+    <div class="paper stack">${main}${Ear.off ? `<p class="mut">${esc(Ear.off)}</p>` : ''}</div>`) + `<div class="wrap two rev"><section class="stack"><h2>How to make ${esc(s.name)}</h2><p class="lead">${esc(s.tip)}</p></section>
+    <section class="stack"><h2>What the score means</h2><ul class="facts">${[['Clear words', 'Did the listener hear the right word?'], ['Strong words', 'Did you say the marked words louder?'], ['Pauses', 'Did you stop at the blue lines?'], ['Melody', 'Did your voice go up and down?']].map(([b, t]) => `<li><b>${b}</b><span>${t}</span></li>`).join('')}</ul><small>You do not need to lose your accent. A high score means people understand you easily. Your recording stays on this page and is not saved.</small></section></div>`
 }
 
 // ---------- speaking ----------
@@ -549,30 +556,31 @@ const fixP = async () => {
     me.fb.saved = learn(me.fb.mistakes, 'speaking')
     S.spk[me.p] = { t: Date.now() }; gain(20 + 10 * S.set.level, 'sp')
   } catch (e) { me.err = AI.err(e) }
-  me.busy = false; if (view === 'speaking') draw()
+  me.busy = false; if (view !== 'speaking') return
+  draw(); if (me.fb) $('#fb')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
-const feedback = fb => `<div class="res" role="status"><h3>A better way to say it</h3><p class="right">${esc(fb.better)}</p>
+const feedback = fb => `<div class="stack" role="status"><h2>A better way to say it</h2><p class="right">${esc(fb.better)}</p>
   <div class="line"><button data-a="say" data-v="${esc(fb.better)}">${EAR}Listen</button><button data-a="slow" data-v="${esc(fb.better)}">Listen slowly</button><button data-a="copy" data-v="${esc(fb.better)}">Copy</button></div>
   ${fb.mistakes.length ? `<ul class="miss">${fb.mistakes.map(m => `<li>${redpen(m.wrong, m.right)}<span class="mut">${esc(m.why)}</span></li>`).join('')}</ul>${fb.saved ? `<small>${fb.saved === 1 ? '1 new mistake' : fb.saved + ' new mistakes'} saved. You will practise ${fb.saved === 1 ? 'it' : 'them'} in Grammar.</small>` : ''}` : '<p class="good">No real mistakes</p>'}
   ${fb.good ? `<p><b>Good:</b> ${esc(fb.good)}</p>` : ''}${fb.tip ? `<p><b>Try next:</b> ${esc(fb.tip)}</p>` : ''}</div>`
+const aim = () => [0, 30, 60, 90][S.set.level]
+const ring = sec => (289 * (1 - Math.min(1, sec / aim()))).toFixed(1)
 const vSpeaking = () => {
   if (P.p === null || (!P.chain && L.speaking[P.p].g !== S.set.goal)) loadP()
-  const x = L.speaking[P.p], n = P.txt.trim() ? P.txt.trim().split(/\s+/).length : 0, pace = P.secs > 8 && n > 10 ? Math.round(n / P.secs * 60) : 0
-  return `<div class="wrap stack">
-    ${levelChips()}<div class="chips" role="group" aria-label="Situation">${L.goals.map(g => `<button data-a="goal" data-v="${g.id}" aria-pressed="${g.id === S.set.goal}">${esc(g.name)}</button>`).join('')}</div>
-    <div class="two"><section class="stack">
-      <h1 class="q">${esc(P.ask)}</h1>
-      <div class="line">${Ear.ok() ? `<button class="${Ear.on ? 'live' : 'go'}" data-a="talk">${MIC}${Ear.on ? 'Stop' : P.txt ? 'Say more' : 'Start speaking'}</button>` : ''}<span class="clock" id="clock">${mmss(P.secs)}</span><small>Try to speak for ${['', '30 seconds', '60 seconds', '90 seconds'][S.set.level]}</small></div>
-      ${Ear.off ? `<p class="mut">${esc(Ear.off)}</p>` : ''}
-      <label>What you said. You can also type here.<textarea id="say" rows="4" spellcheck="false">${esc(P.txt)}</textarea></label>
+  const x = L.speaking[P.p], n = P.txt.trim() ? P.txt.trim().split(/\s+/).length : 0, pace = P.secs > 8 && n > 10 ? Math.round(n / P.secs * 60) : 0, who = L.goals.find(g => g.id === S.set.goal).who
+  return band(`<div class="line spread">${seg('Situation', 'goal', L.goals.map(g => [g.id, esc(g.name)]), S.set.goal)}${levelSeg()}</div>
+    <div class="ask"><div class="who"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="28" r="17"/><path d="M8 80c0-21 13-32 32-32s32 11 32 32z"/></svg><div class="bub"><small>From ${esc(who)}</small><h1>${esc(P.ask)}</h1><button class="text" data-a="say" data-v="${esc(P.ask)}">${EAR}Listen</button></div></div>
+      <div class="mic">${Ear.ok() ? `<button class="rec ${Ear.on ? 'live' : ''}" data-a="talk" aria-label="${Ear.on ? 'Stop' : P.txt ? 'Say more' : 'Start speaking'}"><svg class="ringv" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/><circle id="ring" cx="50" cy="50" r="46" stroke-dasharray="289" stroke-dashoffset="${ring(P.secs)}"/></svg>${MIC}</button>` : ''}<b class="clock" id="clock">${mmss(P.secs)}</b><span>${Ear.on ? 'Press again when you finish' : `${Ear.ok() ? P.txt ? 'Press to say more' : 'Press and speak' : 'Type your answer'}. Aim for ${aim()} seconds`}</span></div></div>
+    ${Ear.off ? `<p>${esc(Ear.off)}</p>` : ''}
+    <div class="paper ruled stack"><label for="say">What you said. You can also type here.</label><textarea id="say" class="ink" rows="3" spellcheck="false">${esc(P.txt)}</textarea>
       <div class="line">${AI.s ? `<button class="${P.txt && !P.fb ? 'go' : ''}" data-a="fixP" ${P.busy ? 'disabled' : ''}>${P.busy ? 'Checking your answer…' : 'Correct me'}</button>` : `<small>${AI.settled ? 'Corrections work when you open this page on claude.ai and sign in. Until then, compare with the sample answer.' : 'Connecting to Claude for corrections…'}</small>`}
         ${P.txt ? '<button data-a="againP">Clear and try again</button>' : ''}<button data-a="nextP">Next question</button></div>
-      ${P.err ? `<p class="bad">${esc(P.err)}</p>` : ''}
-      ${P.fb ? feedback(P.fb) + (P.fb.reply ? `<div class="rule"><h3>They ask you next</h3><p class="right">${esc(P.fb.reply)}</p><div class="line"><button class="go" data-a="chain">Answer this</button></div></div>` : '') : ''}
-    </section>
-    <aside class="stack">${P.chain ? '' : `<div class="rule"><h3>Start with these words</h3><ul class="phr">${x.h.map(h => `<li>${esc(h)}</li>`).join('')}</ul></div>
-      <div class="rule"><h3>Sample answer</h3>${P.sample ? `<p>${esc(x.a)}</p><div class="line"><button data-a="say" data-v="${esc(x.a)}">${EAR}Listen</button></div>` : '<p>Try by yourself first. Then compare.</p><div class="line"><button data-a="sample">Show it</button></div>'}</div>`}
-      ${pace ? `<div class="rule"><h3>${pace} words a minute</h3><p>${pace > 165 ? 'That is fast. Slow down and pause after each idea.' : pace < 95 ? 'That is slow. Say it again with fewer stops.' : 'That is a good, clear speed.'}</p></div>` : ''}</aside></div></div>`
+      ${P.err ? `<p class="bad">${esc(P.err)}</p>` : ''}</div>`)
+  + `<div class="wrap two ${P.fb ? '' : 'even'}">${P.fb ? `<section id="fb">${feedback(P.fb)}</section>` : ''}
+    ${P.fb ? '<section class="stack" style="gap:36px">' : ''}${P.fb?.reply ? `<div class="stack"><h2>They ask you next</h2><p class="lead">${esc(P.fb.reply)}</p><div class="line"><button class="go" data-a="chain">Answer this</button></div></div>` : ''}
+    ${pace ? `<div class="stack"><h2>${pace} words a minute</h2><p>${pace > 165 ? 'That is fast. Slow down and pause after each idea.' : pace < 95 ? 'That is slow. Say it again with fewer stops.' : 'That is a good, clear speed.'}</p></div>` : ''}
+    ${P.chain ? '' : `<div class="stack"><h2>Start with these words</h2><ul class="phr">${x.h.map(h => `<li>${esc(h)}</li>`).join('')}</ul></div>
+      <div class="stack"><h2>Sample answer</h2>${P.sample ? `<p class="lead">${esc(x.a)}</p><div class="line"><button data-a="say" data-v="${esc(x.a)}">${EAR}Listen</button></div>` : '<p>Try by yourself first. Then compare.</p><div class="line"><button data-a="sample">Show it</button></div>'}</div>`}${P.fb ? '</section>' : ''}</div>`
 }
 
 // ---------- typing ----------
@@ -605,7 +613,7 @@ const slots = s => { const o = []; let ind = false; for (let i = 0; i < s.length
 const textsOf = k => k === 'en' ? [...L.sent, ...L.typing.filter(x => x.id === 'biz' || x.id === 'pro').flatMap(x => x.s)] : L.code[k].s
 const addText = len => { const sep = T.code ? '\n\n' : ' '; while (T.text.length < len) { if (!T.bag.length) T.bag = mix(textsOf(T.k)); T.text += (T.text ? sep : '') + T.bag.pop() } T.ix = slots(T.text) }
 const fresh = o => {
-  T = { m: 'test', l: '', x: '', k: '', h: '', text: '', ix: [], bag: [], n: 0, miss: 0, err: [], t0: 0, last: 0, bad: false, secs: 0, code: false, kd: 0, ro: 0, pace: 0, res: null, ...o }
+  T = { v: 2, m: 'test', l: '', x: '', k: '', h: '', text: '', ix: [], bag: [], n: 0, miss: 0, err: [], t0: 0, last: 0, bad: false, secs: 0, code: false, kd: 0, ro: 0, pace: 0, res: null, ks: [], em: [], got: [], kt: {}, ...o }
   if (T.k) addText(T.secs * 12); T.ix = slots(T.text)
 }
 const loadTest = () => { const k = S.set.tk, h = k + '-' + S.set.ts; fresh({ m: 'test', k, h, secs: S.set.ts, code: k !== 'en', pace: avg5(h) }) }
@@ -634,7 +642,21 @@ const loadX = id => {
   else { o.k = k; o.code = k !== 'en'; o.h += '-' + k; if (id === 'burst') o.pace = Math.round((usual(k) || 22) * 1.15) }
   fresh(o)
 }
-const again = () => T.m === 'lesson' ? loadT(T.l) : T.m === 'trick' && T.x ? loadX(T.x) : loadTest()
+const stars = id => S.typ.s[id] || 0
+const nextKey = () => L.keys.find(x => !stars(x.id)) || L.keys.find(x => stars(x.id) < 3)
+const keyWords = [...new Set([...L.words, ...L.typing.flatMap(x => x.w || []), ...L.sent.join(' ').split(' ').filter(w => /^[a-z]+$/.test(w))])]
+// New keys alone, then mixed with the keys you know, then real words
+const keyText = x => {
+  const at = L.keys.indexOf(x), old = L.keys.slice(0, at).filter(y => !y.t).map(y => y.k).join(''), [a, b] = x.k
+  if (x.t) return [...mix(x.t), ...mix(x.t)].slice(0, Math.max(24, x.t.length)).join(' ')
+  const one = [a + a + a, b + b + b, a + b + a, b + a + b, a + a + b, b + b + a, a + b, b + a], all = [...old, a, b]
+  const two = old ? [...Array(8)].map(() => { const g = pick(all, 3); g[Math.floor(Math.random() * 3)] = pick([a, b], 1)[0]; return g.join('') }) : mix(one)
+  const w = keyWords.filter(v => [...v].every(c => all.includes(c)) && (v.includes(a) || v.includes(b)))
+  return [...one.slice(0, 6), ...two, ...(w.length ? pick(w, 14) : [...mix(one), ...pick(all.flatMap(p => all.map(q => p + q + p)), 8)])].join(' ')
+}
+const loadK = id => { const x = L.keys.find(k => k.id === id) || nextKey() || L.keys[0]; fresh({ m: 'keys', l: x.id, h: 'k-' + x.id, text: keyText(x) }) }
+const starGoal = x => Math.round([0, 15, 20, 28][S.set.level] * (x.g === 'Code' || x.g === 'Numbers' ? .6 : 1))
+const again = () => T.m === 'keys' ? loadK(T.l) : T.m === 'lesson' ? loadT(T.l) : T.m === 'trick' && T.x ? loadX(T.x) : loadTest()
 
 const spent = () => T.t0 ? (Math.min(Date.now(), T.secs ? Infinity : T.last + 5000) - T.t0) / 1000 : 0
 const rightPct = () => { const n = T.n + (T.bad ? 1 : 0); return n ? Math.max(0, Math.round(100 * (n - T.miss) / n)) : 100 }
@@ -651,7 +673,7 @@ const paintT = () => {
   const [k, sh] = keyOf(cur), f = k === ' ' ? 4 : FING.findIndex(x => x.includes(k))
   document.querySelectorAll('.kb .on, .hands .on').forEach(e => e.classList.remove('on'))
   document.querySelectorAll('.kb [data-k]').forEach(e => { if (e.dataset.k === k || (sh && e.dataset.k === (f < 5 ? 'shR' : 'shL'))) e.classList.add('on') })
-  const fs = document.querySelectorAll('.hands i'); if (k) { fs[f]?.classList.add('on'); if (sh) fs[f < 5 ? 9 : 0]?.classList.add('on') }
+  const fs = document.querySelectorAll('.hands .fi'); if (k) { fs[f]?.classList.add('on'); if (sh) fs[f < 5 ? 9 : 0]?.classList.add('on') }
   const n = $('#finger'); if (n) n.textContent = !k ? '' : `Next: ${k === ' ' ? 'space' : k === '\n' ? 'Enter' : cur} with your ${FNAME[f] || 'nearest finger'}${sh ? ', and hold Shift with the other hand' : ''}`
   figs()
 }
@@ -675,93 +697,142 @@ const typeCh = c => {
     if (!T.bad && T.n && T.ix[T.n - 1] === i - 1 && !/\s/.test(two) && !T.err.includes(i - 1) && gap < 1500) {
       const p = S.typ.p[two] ??= { n: 0, m: 0 }; p.n++; p.m = Math.round(p.m + (gap - p.m) * Math.max(1 / p.n, .12))
     }
-    o.h++; T.n++; T.bad = false
-  } else { if (!T.bad) { o.m++; T.miss++; T.err.push(i) } T.bad = true }
+    if (!T.bad && T.n && gap < 3000) { const q = T.kt[want] ??= [0, 0]; q[0]++; q[1] += gap }
+    T.ks.push(now - T.t0); o.h++; T.n++; T.bad = false
+  } else { if (!T.bad) { o.m++; T.miss++; T.err.push(i); T.em.push(now - T.t0); T.got.push([want, c]) } T.bad = true }
   T.last = now
   if (T.k && T.secs && T.ix.length - T.n < 150) addText(T.text.length + 400)
   if (T.n >= T.ix.length) return finish()
   paintT()
 }
+// Speed in a moving window, so you can see where you slowed down
+const speedLine = s => {
+  const win = Math.max(3, s / 7) * 1000, n = Math.max(6, Math.min(24, Math.round(s / 2)))
+  return [...Array(n)].map((_, i) => { const t = win + (s * 1000 - win) * i / (n - 1); return { t: t / 1000, w: Math.round(T.ks.filter(k => k > t - win && k <= t).length * 12000 / win) } })
+}
 const finish = () => {
   const s = Math.max(1, T.secs ? Math.min(T.secs, spent()) : spent()), w = Math.round(T.n / 5 / s * 60), a = rightPct(), h = T.h
   if (T.n < 10) { toast('That was too short to measure. Try again.'); again(); draw(); $('#tin')?.focus(); return }
   const prev = hist(h).slice(-5), idx = L.typing.findIndex(x => x.id === T.l), l = L.typing[idx], y = S.typ, d = day()
-  const goal = [0, 0, 20, 30][S.set.level] * (l?.g === 'Coding' ? .7 : 1), r = { w, a, prev, avg: avg5(h), pa: prev.length ? Math.round(mean(prev.map(x => x.a))) : 0, miss: T.miss, at: Date.now(), over: T.kd >= 20 ? Math.round(100 * T.ro / T.kd) : null, goal: Math.round(goal), skip: a < 70 }
+  const goal = [0, 0, 20, 30][S.set.level] * (l?.g === 'Coding' ? .7 : 1), r = { w, a, prev, avg: avg5(h), pa: prev.length ? Math.round(mean(prev.map(x => x.a))) : 0, miss: T.miss, at: Date.now(), over: T.kd >= 20 ? Math.round(100 * T.ro / T.kd) : null, goal: Math.round(goal), skip: a < 70, s }
+  if (s >= 8) { r.line = speedLine(s); const ws = r.line.map(x => x.w), m = mean(ws) || 1; r.steady = Math.max(0, Math.round(100 - 100 * Math.sqrt(mean(ws.map(x => (x - m) ** 2))) / m)); r.em = T.em.map(x => x / 1000) }
+  const got = {}; T.got.forEach(([q, c]) => got[q + c] = (got[q + c] || 0) + 1); r.got = Object.entries(got).sort((x, z) => z[1] - x[1]).slice(0, 5).map(([k, n]) => ({ q: k[0], c: k[1], n }))
+  r.slow = Object.entries(T.kt).filter(([k, v]) => v[0] > 1).map(([k, v]) => ({ k, ms: Math.round(v[1] / v[0]) })).sort((x, z) => z.ms - x.ms).slice(0, 6)
   r.diff = prev.length ? w - r.avg : 0; const lim = Math.max(2, Math.round(r.avg * .04)); r.way = !prev.length ? 'first' : r.diff >= lim ? 'up' : r.diff <= -lim ? 'down' : 'same'
   if (!r.skip) {
     r.best = prev.length > 0 && w > (y.b[h] || 0); y.b[h] = Math.max(y.b[h] || 0, w)
     y.h[h] = [...hist(h), { t: r.at, w, a }].slice(-20)
-    if (T.m !== 'trick' && a >= 85) { d.wpm = Math.max(d.wpm || 0, w); if (T.code) d.cw = Math.max(d.cw || 0, w) }
+    if (T.m !== 'trick' && T.m !== 'keys' && a >= 85) { d.wpm = Math.max(d.wpm || 0, w); if (T.code) d.cw = Math.max(d.cw || 0, w) }
+    if (T.m === 'keys') { const x = L.keys.find(k => k.id === T.l); r.goal = starGoal(x); r.stars = a < 85 ? 0 : a < 95 ? 1 : w < r.goal ? 2 : 3; r.new = r.stars > stars(x.id); y.s[x.id] = Math.max(stars(x.id), r.stars) }
     r.up = T.m === 'lesson' && a >= 95 && w >= r.goal && idx === y.n && idx < L.typing.length - 1; if (r.up) y.n++
   }
   const ps = Object.entries(y.p); if (ps.length > 300) y.p = Object.fromEntries(ps.sort((x, z) => z[1].n - x[1].n).slice(0, 300))
-  y.t = r.at; T.res = r; T.bag = []
+  y.t = r.at; T.res = r; T.bag = []; T.ks = []; T.em = []; T.got = []
   gain(r.skip ? 1 : (a >= 95 ? 15 : 8) / (T.secs === 15 ? 3 : 1) | 0, 'ta', ...(T.miss || T.n < 60 ? [] : ['tc']), ...(r.way === 'up' && T.m === 'test' && !r.skip ? ['tb'] : [])); draw()
   setTimeout(() => { if (view === 'typing' && T.res === r && document.activeElement === document.body) $('#tnext')?.focus({ preventScroll: true }) }, 1200)
 }
 
-// What to practise after a result
+const capName = c => c === ' ' ? 'space' : c === '\n' || c === 'enter' ? 'Enter' : c
+const cap = c => `<kbd class="cap">${esc(capName(c))}</kbd>`
+const stepOf = c => { const k = c.toLowerCase(); if (k !== c) return L.keys.find(x => x.cap); return L.keys.find(x => !x.cap && (x.k.includes(c) || x.k.includes(k))) }
+// Up to three things to practise after a result, the most useful first
 const advice = r => {
-  const ps = slowPairs(), x = T.x
-  if (r.a < 93 && x !== 'clean') return ['clean', `You got ${r.a}% right. Slow down a little first. Speed comes back quickly.`]
-  if (ps.length > 2 && x !== 'pairs') return ['pairs', 'These pairs slow you down the most:', ps]
-  if (r.over !== null && r.over < 20 && r.w >= 35 && x !== 'over') return ['over', `You overlapped ${r.over}% of your keys. Fast typists overlap 40 to 70%.`]
-  if (T.code && x !== 'chunk') return ['chunk', 'Learn the lines you use in every program as one movement.']
-  return x === 'burst' ? ['look', 'Now check that your eyes stay on the screen.'] : ['burst', 'Your typing is clean. Now push your speed for 15 seconds.']
+  const ps = slowPairs(), o = [], miss = r.got.map(g => stepOf(g.q)).find(x => x && !(T.m === 'keys' && x.id === T.l))
+  if (T.m === 'keys') {
+    const at = L.keys.findIndex(x => x.id === T.l), k = L.keys[at], after = L.keys[at + 1]
+    if (r.stars < 3) o.push(['step', k.id, `Do ${k.name} again`, r.stars < 2 ? 'Go slower and look only at the screen.' : 'You are clean now. Go a little faster.'])
+    if (miss) o.push(['step', miss.id, `Keys: ${miss.name}`, 'You missed these. One minute will help.'])
+    if (r.stars && after) o.push(['step', after.id, `Next keys: ${after.name}`, after.note])
+    return [...o, ['trick', 'look', 'Eyes on the screen', 'Type with the keyboard hidden.'], ['tmode', 'test', 'Timed test', 'See how fast you are now.']].slice(0, 3)
+  }
+  if (r.a < 93) o.push(['trick', 'clean', 'Slow and clean', `You got ${r.a}% right. Slow down first, and speed will come back.`])
+  if (miss) o.push(['step', miss.id, `Keys: ${miss.name}`, 'You missed these. One minute will help.'])
+  if (ps.length) o.push(['trick', 'pairs', 'Your slow pairs', ps.slice(0, 4).join('   ')])
+  if (r.over !== null && r.over < 20 && r.w >= 35) o.push(['trick', 'over', 'Overlap your keys', `You overlapped ${r.over}%. Fast typists do 40 to 70%.`])
+  if (T.code) o.push(['trick', 'chunk', 'Code in chunks', 'Type common lines as one movement.'])
+  o.push(['trick', 'burst', 'Fast burst', 'Push your speed for 15 seconds.'], ['trick', 'look', 'Eyes on the screen', 'Type with the keyboard hidden.'])
+  return o.filter(x => x[1] !== T.x).slice(0, 3)
 }
 // Columns for the last results, with a line for their average
 const when = t => { const d = new Date(t); return ymd(d) === today() ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : d.toLocaleDateString('en', { day: 'numeric', month: 'short' }) }
 const vCols = (prev, now) => {
-  const all = now ? [...prev, now] : prev, high = Math.max(10, ...all.map(x => x.w)) * 1.12, avg = prev.length ? Math.round(mean(prev.map(x => x.w))) : 0
-  return `<div class="cols"><div class="plot">${all.map(x => `<div title="${x.w} words a minute, ${x.a}% correct"><b>${x.w}</b><i class="${x === now ? 'now' : ''}" style="height:${Math.round(100 * x.w / high)}%"></i></div>`).join('')}${avg ? `<s style="bottom:${100 * avg / high}%"></s><em style="bottom:${100 * avg / high}%">Average ${avg}</em>` : ''}</div>
-    <div class="xl">${all.map(x => `<div>${x === now ? '<b>Now</b>' : when(x.t)}<br>${x.a}%</div>`).join('')}</div></div>`
+  const all = now ? [...prev, now] : prev, high = Math.max(10, ...all.map(x => x.w)) * 1.12, avg = prev.length ? Math.round(mean(prev.map(x => x.w))) : 0, free = Math.max(0, (now ? 6 : 5) - all.length)
+  return `<div class="cols"><div class="plot">${all.map(x => `<div title="${x.w} words a minute, ${x.a}% correct"><b>${x.w}</b><i class="${x === now ? 'now' : ''}" style="height:${Math.round(100 * x.w / high)}%"></i></div>`).join('')}${'<div><i class="gh"></i></div>'.repeat(free)}${avg ? `<s style="bottom:${100 * avg / high}%"></s><em style="bottom:${100 * avg / high}%">Average ${avg}</em>` : ''}</div>
+    <div class="xl">${all.map(x => `<div>${x === now ? '<b>Now</b>' : when(x.t)}<br>${x.a}%</div>`).join('')}${'<div></div>'.repeat(free)}</div></div>`
 }
+const vLine = r => {
+  const step = [5, 10, 20, 25, 50].find(x => x * 3 >= Math.max(...r.line.map(p => p.w), 10)) || 100, high = step * 3, X = t => 100 * t / r.s, Y = w => 100 - 100 * w / high, at = t => { const i = r.line.findIndex(p => p.t >= t), b = r.line[i < 0 ? r.line.length - 1 : i], a = r.line[i - 1]; return i > 0 ? a.w + (b.w - a.w) * (t - a.t) / (b.t - a.t || 1) : b.w }
+  const pts = [[0, Y(r.line[0].w)], ...r.line.map(p => [X(p.t), Y(p.w)])].map(p => p.map(n => n.toFixed(2)).join(' ')), ends = [0, r.s / 2, r.s]
+  return `<figure class="paper line-fig"><figcaption>Your speed during the ${T.m === 'test' ? 'test' : 'text'}</figcaption><div class="spd"><div class="y">${[3, 2, 1, 0].map(n => `<span>${n * step}</span>`).join('')}</div><div class="area">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${[1, 2, 3].map(n => `<path class="gr" d="M0 ${Y(n * step)}H100"/>`).join('')}<path class="fl" d="M${pts.join('L')}L100 100L0 100Z"/><path class="ln" d="M${pts.join('L')}"/></svg>
+    ${r.em.map(t => `<i class="mk" style="left:${X(t)}%;top:${Y(at(t))}%"></i>`).join('')}<div class="hits">${r.line.map(p => `<span data-t="${p.w} words a minute at ${Math.round(p.t)} s"></span>`).join('')}</div></div>
+    <div class="tx">${ends.map(t => `<span>${Math.round(t)} s</span>`).join('')}</div></div>${r.em.length ? '<small><i class="mk"></i> A mistake</small>' : ''}</figure>`
+}
+const starRow = n => `<span class="stars" role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<svg viewBox="0 0 24 24" class="${i <= n ? 'on' : ''}"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>`).join('')}</span>`
 const vResT = r => {
-  const n = r.prev.length, many = n === 1 ? 'your last result' : `your last ${n} results`
-  const head = r.skip ? 'Not counted' : r.way === 'first' ? 'This is your starting speed' : r.way === 'same' ? `About the same as ${many}` : `${Math.abs(r.diff)} ${r.way === 'up' ? 'faster' : 'slower'} than ${many}`
-  const acc = r.a - r.pa, l = L.typing.find(x => x.id === T.l)
-  const sub = r.skip ? 'Fewer than 70% of your keys were right. Go slower and try again.' : r.way === 'first' ? 'Do it again, and you will see if you improve.'
-    : `${r.way === 'down' ? 'One slow result is normal. Look at the average, not at one test. ' : ''}${acc >= 2 ? `${r.way === 'up' ? 'You also' : 'You'} made fewer mistakes: ${r.a}% correct, up from ${r.pa}%.` : acc <= -2 ? `${r.way === 'down' ? 'You also' : 'But you'} made more mistakes: ${r.a}% correct, down from ${r.pa}%.` : 'Your accuracy stayed about the same.'}`
-  const pass = T.m === 'lesson' ? r.up ? 'You passed this lesson.' : r.a < 95 ? 'To pass a lesson, get 95% correct.' : r.w < r.goal ? `On ${lvName()}, pass this lesson with ${r.goal} words a minute.` : '' : ''
-  const next = T.m === 'lesson' ? r.up ? 'Next lesson' : 'Next text' : T.m === 'test' ? sess ? 'Practise a lesson' : 'Test again' : 'Do it again'
-  return `<div class="paper out" role="status"><div class="stack"><div class="wpm"><b>${r.w}</b><span>words a minute${r.best ? '<mark>Your best</mark>' : ''}</span></div>
-      <h2 class="${r.way === 'up' ? 'good' : ''}">${r.way === 'up' ? '▲ ' : r.way === 'down' ? '▼ ' : ''}${head}</h2><p>${sub} ${pass}</p>
-      <ul class="tri"><li><b>${r.a}%</b>correct</li><li><b>${r.miss}</b>${r.miss === 1 ? 'mistake' : 'mistakes'}</li>${r.over !== null ? `<li><b>${r.over}%</b>keys overlapped</li>` : ''}</ul>
-      <div class="line"><button class="go" id="tnext" data-a="nextT">${next}</button>${T.m === 'trick' ? '<button data-a="tmode" data-v="test">Take a timed test</button>' : ''}</div></div>
-    ${n && !r.skip ? `<figure><figcaption>Words a minute, ${esc(T.m === 'test' ? TEXTS.find(k => k[0] === T.k)[1] + ', ' + secName(T.secs) : l?.name || L.tricks.find(x => x.id === T.x)?.name)}<span class="ap">Average before: ${r.avg}</span></figcaption>${vCols(r.prev, { w: r.w, a: r.a, t: r.at })}</figure>` : ''}</div>`
+  const n = r.prev.length, many = n === 1 ? 'your last result' : `your last ${n} results`, k = T.m === 'keys' && L.keys.find(x => x.id === T.l), after = k && L.keys[L.keys.indexOf(k) + 1]
+  const cmp = r.way === 'first' ? 'This is your starting speed' : r.way === 'same' ? `About the same as ${many}` : `${Math.abs(r.diff)} ${r.way === 'up' ? 'faster' : 'slower'} than ${many}`
+  const head = r.skip ? 'Not counted' : k ? ['Try this step again', 'Good start', 'Very clean', 'Perfect'][r.stars] : cmp
+  const pass = k ? r.stars === 0 ? 'Get 85% correct for your first star.' : r.stars === 1 ? 'Get 95% correct for 2 stars.' : r.stars === 2 ? `Type ${r.goal} words a minute for 3 stars.` : `You know ${k.name} now.` : T.m === 'lesson' ? r.up ? 'You passed this lesson.' : r.a < 95 ? 'To pass a lesson, get 95% correct.' : r.w < r.goal ? `On ${lvName()}, pass this lesson with ${r.goal} words a minute.` : '' : ''
+  const sub = r.skip ? 'Fewer than 70% of your keys were right. Go slower and try again.' : pass || (r.way === 'first' ? 'Do it again, and you will see if you improve.' : r.way === 'down' ? 'One slow result is normal. Look at the average, not at one test.' : r.way === 'up' ? 'You are improving. Keep going.' : 'Practise one thing below, then test again.')
+  const next = k ? r.stars && after ? `Next: ${after.name}` : 'Try again' : T.m === 'lesson' ? r.up ? 'Next lesson' : 'Next text' : T.m === 'test' ? 'Test again' : 'Do it again'
+  const acc = r.pa ? r.a - r.pa : 0, stat = (b, t, s) => `<li><b>${b}</b><span>${t}</span><small>${s}</small></li>`
+  return `<div class="out ${r.line ? '' : 'solo'}" role="status"><div class="stack"><div class="wpm"><b>${r.w}</b><span>${r.best ? '<mark>Your best</mark>' : ''}words a minute</span></div>
+      ${k && !r.skip ? starRow(r.stars) : ''}<h2>${!k && r.way === 'up' ? '▲ ' : !k && r.way === 'down' ? '▼ ' : ''}${head}</h2><p>${sub}</p>
+      <div class="line"><button class="go" id="tnext" data-a="nextT">${esc(next)}</button>${k && r.stars && r.stars < 3 ? '<button class="ghost" data-a="againT">Get more stars</button>' : T.m === 'trick' || k ? '<button class="ghost" data-a="tmode" data-v="test">Take a timed test</button>' : ''}</div></div>${r.line ? vLine(r) : ''}</div>
+    <ul class="stats">${stat(r.a + '%', 'correct', !r.pa ? r.a >= 97 ? 'Very clean' : r.a >= 93 ? 'Good. Aim for 97%' : 'Aim for 93% first' : Math.abs(acc) < 2 ? 'About the same as before' : `${acc > 0 ? '▲ up' : '▼ down'} from ${r.pa}%`)}${stat(r.miss, r.miss === 1 ? 'mistake' : 'mistakes', `in ${T.n} keys`)}${r.steady !== undefined ? stat(r.steady + '%', 'steady', r.steady >= 85 ? 'An even speed' : r.steady >= 70 ? 'You stopped a few times' : 'You stopped often') : ''}${r.over !== null ? stat(r.over + '%', 'overlapped', 'Fast typists: 40 to 70%') : ''}</ul>`
+}
+const vReport = r => {
+  const slow = r.slow.length ? r.slow[0].ms : 1, name = T.m === 'test' ? `${TEXTS.find(k => k[0] === T.k)[1]}, ${secName(T.secs)}` : 'this text'
+  return `<div class="wrap report"><section><h2>Your last 5</h2><p class="mut">${r.prev.length ? `Words a minute, ${esc(name)}. The dashed line is your average, ${Math.round(mean(r.prev.map(x => x.w)))}.` : 'Each new result fills one more column.'}</p>${vCols(r.prev, { w: r.w, a: r.a, t: r.at })}</section>
+    <section><h2>Keys you missed</h2>${r.got.length ? `<ul class="missed">${r.got.map(g => `<li>${cap(g.q)}<span>You pressed</span>${cap(g.c)}<b>${g.n > 1 ? g.n + ' times' : 'once'}</b></li>`).join('')}</ul>` : '<p class="good">None. Every key was right the first time.</p>'}</section>
+    <section><h2>Your slowest keys</h2>${r.slow.length ? `<ul class="slow">${r.slow.map(x => `<li>${cap(x.k)}<div><i style="width:${Math.max(4, Math.round(100 * x.ms / slow))}%"></i></div><b>${(x.ms / 1000).toFixed(2)} s</b></li>`).join('')}</ul>` : '<p class="mut">Type a longer text to see them.</p>'}</section>
+    <section class="w2"><h2>Your keyboard</h2>${vKeys()}</section>
+    <section><h2>Do this next</h2><ul class="todo">${advice(r).map(([a, v, t, why]) => `<li><button data-a="${a}" data-v="${v}"><b>${esc(t)}</b><span>${esc(why)}</span></button></li>`).join('')}</ul></section></div>`
 }
 const secName = s => s === 60 ? '1 minute' : s === 120 ? '2 minutes' : s + ' seconds'
 const seg = (label, act, list, on) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, n]) => `<button data-a="${act}" data-v="${v}" aria-pressed="${String(v) === String(on)}">${n}</button>`).join('')}</div>`
+const FC = ['f1', 'f2', 'f3', 'f4', '', '', 'f4', 'f3', 'f2', 'f1']
+const HANDS = (() => {
+  const L5 = [[4, 40, 20, 62], [28, 18, 20, 84], [52, 6, 20, 96], [76, 20, 20, 82], [101, 78, 20, 50, 'rotate(38 111 103)']]
+  const one = (l, off) => l.map(([x, y, w, h, t]) => `<rect class="fi" x="${x}" y="${y}" width="${w}" height="${h}" rx="10" ${t ? `transform="${t}"` : ''}/>`).join('')
+  const R5 = L5.map(([x, y, w, h, t]) => [126 - x - w, y, w, h, t ? 'rotate(-38 15 103)' : '']).reverse(), palm = m => `<path class="pm" d="${m ? 'M30 84H122V122Q122 150 94 150H62Q40 150 34 128Z' : 'M4 84H96L92 128Q86 150 64 150H32Q4 150 4 122Z'}"/>`
+  return `<svg class="hands" viewBox="0 0 330 156" aria-hidden="true"><g>${palm(0)}${one(L5)}</g><g transform="translate(200)">${palm(1)}${one(R5)}</g></svg>`
+})()
 const vKeys = () => {
-  const bad = T.res ? Object.entries(S.keys).filter(([, v]) => v.m >= 3 && missRate(v) > .08).map(x => x[0] === 'enter' ? '\n' : x[0]) : []
-  const key = (c, cls = '', lab = c) => `<span data-k="${esc(c)}" class="${cls} ${/^[fj]$/.test(c) ? 'f' : ''} ${bad.includes(c) ? 'hot' : ''}">${esc(lab)}</span>`
-  return `<div class="kb" aria-hidden="true"><div>${[...ROWS[0]].map(c => key(c)).join('')}</div><div>${[...ROWS[1]].map(c => key(c)).join('')}</div><div>${[...ROWS[2]].map(c => key(c)).join('')}${key('\n', 'w', 'enter')}</div><div>${key('shL', 'w', 'shift')}${[...ROWS[3]].map(c => key(c)).join('')}${key('shR', 'w', 'shift')}</div><div>${key(' ', 'w sp', 'space')}</div></div>
-    ${T.res ? bad.length ? '<p class="mut mid">Red keys are the ones you miss most.</p>' : '' : `<div class="hands" aria-hidden="true"><div>${[34, 50, 58, 50, 30].map(h => `<i style="height:${h}px"></i>`).join('')}</div><div>${[30, 50, 58, 50, 34].map(h => `<i style="height:${h}px"></i>`).join('')}</div></div><p id="finger" class="mut mid" style="min-height:1.55em"></p>`}`
+  const r = T.res, step = T.m === 'keys' && !r && L.keys.find(x => x.id === T.l), learnt = step ? L.keys.slice(0, L.keys.indexOf(step) + 1).flatMap(x => x.cap ? [] : [...x.k]).map(c => keyOf(c)[0]).join('') : ''
+  const heat = c => { const v = S.keys[c === '\n' ? 'enter' : c]; if (!v || v.h + v.m < 4) return ''; const q = missRate(v); return q > .15 ? 'h3' : q > .08 ? 'h2' : q > .03 ? 'h1' : 'h0' }
+  const key = (c, cls = '', lab = c) => `<span data-k="${esc(c)}" class="${cls} ${FC[FING.findIndex(x => x.includes(c))] || ''} ${/^[fj]$/.test(c) ? 'f' : ''} ${r ? heat(c) : step && c.length === 1 && c !== ' ' ? [...step.k].some(k => keyOf(k)[0] === c) && !step.cap ? 'nu' : learnt.includes(c) ? '' : 'dim' : ''}">${esc(lab)}</span>`
+  return `<div class="kb ${r ? 'heat' : ''}" aria-hidden="true">${step && !['Numbers', 'Code'].includes(step.g) ? '' : `<div>${[...ROWS[0]].map(c => key(c)).join('')}</div>`}<div>${[...ROWS[1]].map(c => key(c)).join('')}</div><div>${[...ROWS[2]].map(c => key(c)).join('')}${key('\n', 'w', 'enter')}</div><div>${key('shL', 'w', 'shift')}${[...ROWS[3]].map(c => key(c)).join('')}${key('shR', 'w', 'shift')}</div><div>${key(' ', 'w sp', 'space')}</div></div>
+    ${r ? '<p class="lg"><i class="h0"></i>Clean <i class="h1"></i><i class="h2"></i><i class="h3"></i>More mistakes, from all your typing</p>' : `${HANDS}<p id="finger" class="mut mid" style="min-height:1.55em"></p>`}`
 }
-const vStage = () => `<div class="figs"><div class="t"><b id="tclock">0:00</b></div><div><b id="twpm">0</b><span>words a minute</span></div><div><b id="tacc">100%</b><span>correct</span></div></div>
+const vStage = (head = '') => `<div class="figs ${head ? 'small' : ''}">${head}<div class="t"><b id="tclock">0:00</b></div><div><b id="twpm">0</b><span>words a minute</span></div><div><b id="tacc">100%</b><span>correct</span></div></div>
   <div class="tbar"><i id="tbar"></i></div>
-  <div class="type paper"><div class="win ${T.code ? 'code' : ''} ${T.secs ? '' : 'auto'}"><div id="ttext"></div></div><input id="tin" type="text" aria-label="Type the text shown" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="type paper"><div class="win ${T.code ? 'code' : T.m === 'keys' ? 'mono' : ''} ${T.secs ? '' : 'auto'}"><div id="ttext"></div></div><input id="tin" type="text" aria-label="Type the text shown" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <p class="tip">${T.pace ? `The blue line moves at ${T.pace} words a minute${T.m === 'test' ? ', your average' : ''}. ` : ''}Start typing to start the clock. If a key turns red, press the right one to go on.${T.code ? ' Press Enter at ↵.' : ''} Esc gives a new text.</p>`
+const vPath = () => `<div class="path" id="path">${L.keys.map((x, i) => `${!i || L.keys[i - 1].g !== x.g ? `<span class="gp">${x.g}</span>` : ''}<button data-a="step" data-v="${x.id}" aria-pressed="${x.id === T.l}" aria-label="${esc(x.name)}, ${stars(x.id)} of 3 stars"><b>${esc((x.cap || x.k).length > 4 ? x.k.slice(0, 4) : x.cap || x.k)}</b>${starRow(stars(x.id))}</button>`).join('')}</div>`
 const vTyping = () => {
-  if (!T.m || !T.ix) loadTest()
-  const r = T.res, tr = T.m === 'trick', x = L.tricks.find(t => t.id === T.x), l = L.typing.find(t => t.id === T.l), list = tr && !x, noKb = T.x === 'look' || !S.set.kb
-  const tabs = `<div class="tt" role="group" aria-label="Kind of typing practice">${[['test', 'Timed test'], ['lesson', 'Lessons'], ['trick', 'Speed tricks']].map(([k, n]) => `<button data-a="tmode" data-v="${k}" aria-pressed="${T.m === k}">${n}</button>`).join('')}</div>`
+  if (!T.m || !T.ix) L.keys.some(x => !stars(x.id)) ? loadK() : loadTest()
+  const r = T.res, tr = T.m === 'trick', x = L.tricks.find(t => t.id === T.x), l = L.typing.find(t => t.id === T.l), k = T.m === 'keys' && L.keys.find(t => t.id === T.l), list = tr && !x, noKb = T.x === 'look' || !S.set.kb
+  const tabs = `<div class="tt" role="group" aria-label="Kind of typing practice">${[['keys', 'Learn keys'], ['test', 'Timed test'], ['lesson', 'Lessons'], ['trick', 'Speed tricks']].map(([v, n]) => `<button data-a="tmode" data-v="${v}" aria-pressed="${T.m === v}">${n}</button>`).join('')}</div>`
+  const head = k && `<div class="opt"><h2>Step ${L.keys.indexOf(k) + 1} of ${L.keys.length}: ${esc(k.name)}</h2><p>${esc(k.note)}</p></div>`
   const opt = T.m === 'test' ? `<div class="line opt">${seg('What to type', 'tkind', TEXTS, S.set.tk)}${seg('Test length', 'tsecs', [[30, '30 sec'], [60, '1 min'], [120, '2 min']], S.set.ts)}</div>`
+    : k ? vPath() + (r ? head : '')
     : T.m === 'lesson' ? `<div class="opt"><h2>${esc(l.name)}</h2><p>${esc(l.note)}.</p></div>`
     : x ? `<div class="opt"><h2>${esc(x.name)}</h2><p>${esc(x.how)}</p></div>`
-    : `<div class="opt stack"><h2>A 5-minute plan for coding speed</h2><ol class="steps">${[['test', 'test', '1 min', 'Take a timed test'], ['trick', 'pairs', '1 min', 'Fix your slow pairs'], ['lesson', 'br', '1 min', 'Brackets'], ['trick', 'chunk', '1 min', 'Code in chunks'], ['test', 'test', '1 min', 'Test again and compare']].map(([a, v, s, n]) => `<li><button data-a="${a === 'test' ? 'tmode' : a}" data-v="${v}"><small>${s}</small>${n}</button></li>`).join('')}</ol><p>Do it every day. A study of keyboard training found that practice spread over many days works better than long sessions.</p></div>`
-  const band = `<div class="field ty"><div class="wrap stack">${tabs}${opt}${list ? '' : r ? vResT(r) : vStage()}</div></div>`
+    : `<div class="opt stack"><h2>A 5-minute plan for coding speed</h2><ol class="steps">${[['tmode', 'keys', '1 min', 'Learn two new keys'], ['trick', 'pairs', '1 min', 'Fix your slow pairs'], ['lesson', 'br', '1 min', 'Brackets'], ['trick', 'chunk', '1 min', 'Code in chunks'], ['tmode', 'test', '1 min', 'Test and compare']].map(([a, v, s, n]) => `<li><button data-a="${a}" data-v="${v}"><small>${s}</small>${n}</button></li>`).join('')}</ol><p>Do it every day. A study of keyboard training found that practice spread over many days works better than long sessions.</p></div>`
+  const band = `<div class="field ty"><div class="wrap stack">${tabs}${opt}${list ? '' : r ? vResT(r) : vStage(k ? head : '')}</div></div>`
   if (list) {
     const ready = slowPairs().length > 0
-    return band + `<div class="wrap stack"><h2>8 ways to type faster</h2><ul class="rows tricks">${L.tricks.map(t => { const h = hist(t.id === 'clean' || t.id === 'burst' ? `x-${t.id}-${S.set.tk}` : 'x-' + t.id), off = t.id === 'pairs' && !ready; return `<li><h3>${esc(t.name)}</h3><div>${esc(t.how)}<br><small>${esc(t.why)}${off ? ' Take two or three timed tests first, so the app can find your pairs.' : h.length ? ` Last time: ${h[h.length - 1].w} words a minute.` : ''}</small></div><button data-a="trick" data-v="${t.id}" ${off ? 'disabled' : ''}>Practise</button></li>` }).join('')}</ul>
+    return band + `<div class="wrap stack"><h2>8 ways to type faster</h2><ul class="tricks">${L.tricks.map(t => { const h = hist(t.id === 'clean' || t.id === 'burst' ? `x-${t.id}-${S.set.tk}` : 'x-' + t.id), off = t.id === 'pairs' && !ready; return `<li><h3>${esc(t.name)}</h3><p>${esc(t.how)}</p><small>${esc(t.why)}${off ? ' Take two or three timed tests first, so the app can find your pairs.' : ''}</small><div class="line"><button data-a="trick" data-v="${t.id}" ${off ? 'disabled' : ''}>Practise</button>${h.length ? `<small>Last time ${h[h.length - 1].w}</small>` : ''}</div></li>` }).join('')}</ul>
       <p class="mut">Research used: ${Object.values(L.sources).map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join('. ')}.</p></div>`
   }
+  const lessons = T.m !== 'lesson' ? '' : `<div class="wrap stack" style="padding-top:0"><h2>All lessons</h2><div class="lessons">${['Keys', 'English', 'Coding'].map(g => `<div><h3>${g === 'Keys' ? 'Rows and words' : g}</h3>${L.typing.map((q, i) => ({ q, i })).filter(o => o.q.g === g).map(({ q, i }) => `<button data-a="lesson" data-v="${q.id}" aria-pressed="${q.id === T.l}"><span>${esc(q.name)}</span><small>${S.typ.b['l-' + q.id] ? 'best ' + S.typ.b['l-' + q.id] : i < S.typ.n ? 'passed' : ''}</small></button>`).join('')}</div>`).join('')}</div></div>`
+  if (r) return band + (r.skip ? '' : vReport(r)) + lessons
   const past = hist(T.h).slice(-5)
-  let side
-  if (r) { const [id, why, ps] = advice(r), t = L.tricks.find(q => q.id === id); side = `<h2>Do this next</h2><h3>${esc(t.name)}</h3><p>${esc(why)}</p>${ps ? `<ul class="pairs">${ps.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}<div class="line"><button data-a="trick" data-v="${id}">Practise this</button></div>` }
-  else side = `${x ? `<h2>${esc(x.goal)}</h2><p>${esc(x.why)}</p>` : ''}${past.length ? `<figure><figcaption>${past.length === 1 ? 'Your last result' : `Your last ${past.length} results`}<span class="ap">Average: ${avg5(T.h)}</span></figcaption>${vCols(past)}</figure>` : x ? '' : `<h2>Set your starting speed</h2><p>Your first result is your start. After that, each result is compared with your last 5.</p>`}`
-  const lessons = T.m !== 'lesson' ? '' : `<section class="stack"><h2>All lessons</h2><div class="lessons">${['Keys', 'English', 'Coding'].map(g => `<div><h3>${g}</h3>${L.typing.map((q, i) => ({ q, i })).filter(o => o.q.g === g).map(({ q, i }) => `<button data-a="lesson" data-v="${q.id}" aria-pressed="${q.id === T.l}"><span>${esc(q.name)}</span><small>${S.typ.b['l-' + q.id] ? 'best ' + S.typ.b['l-' + q.id] : i < S.typ.n ? 'passed' : ''}</small></button>`).join('')}</div>`).join('')}</div></section>`
-  return band + `<div class="wrap stack" style="gap:40px"><div class="two wide"><section class="stack">${noKb && !r ? `<p class="mut mid">The keyboard is hidden. Trust your fingers.</p>` : vKeys()}${T.x === 'look' ? '' : `<div class="line" style="justify-content:center"><button class="text" data-a="kb">${S.set.kb ? 'Hide the keyboard' : 'Show the keyboard'}</button></div>`}</section><aside class="stack">${side}</aside></div>${lessons}</div>`
+  const side = k ? `<h2>3 stars for each step</h2><ul class="how"><li>${starRow(1)}<span>85% correct</span></li><li>${starRow(2)}<span>95% correct</span></li><li>${starRow(3)}<span>95% correct at ${starGoal(k)} words a minute</span></li></ul><p class="mut">Each colour on the keyboard is one finger. Do not look down.</p>`
+    : `${x ? `<h2>${esc(x.goal)}</h2><p>${esc(x.why)}</p>` : ''}${past.length ? `<h2>${past.length === 1 ? 'Your last result' : `Your last ${past.length} results`}</h2>${vCols(past)}` : x ? '' : `<h2>Set your starting speed</h2><p>Your first result is your start. After that, each result is compared with your last 5.</p>`}`
+  return band + `<div class="wrap two wide"><section class="stack">${noKb ? `<p class="mut mid">The keyboard is hidden. Trust your fingers.</p>` : vKeys()}${T.x === 'look' ? '' : `<div class="line" style="justify-content:center"><button class="text" data-a="kb">${S.set.kb ? 'Hide the keyboard' : 'Show the keyboard'}</button></div>`}</section><aside class="stack">${side}</aside></div>${lessons}`
 }
 setInterval(() => {
   if (view !== 'typing' || !T.t0 || T.res) return
@@ -784,20 +855,20 @@ const fixW = async () => {
   try { me.fb = await AI.fix('writing', `They are writing: ${KINDS[me.kind]}.`, me.txt); me.fb.saved = learn(me.fb.mistakes, 'writing') } catch (e) { me.err = AI.err(e) }
   me.busy = false; if (view === 'writing') draw()
 }
-const vWriting = () => `<div class="wrap two"><section class="stack"><h1>Check my writing</h1>
-  <div class="chips" role="group" aria-label="Kind of text">${Object.entries(KINDS).map(([k, n]) => `<button data-a="kind" data-v="${k}" aria-pressed="${k === W.kind}">${n}</button>`).join('')}</div>
-  <label>Write or paste your text here<textarea id="wtxt" rows="7" maxlength="3000" spellcheck="false">${esc(W.txt)}</textarea></label>
-  <div class="line">${AI.s ? `<button class="go" data-a="fixW" ${W.busy ? 'disabled' : ''}>${W.busy ? 'Checking your text…' : 'Correct my text'}</button>` : `<small>${AI.settled ? 'Corrections work when you open this page on claude.ai and sign in.' : 'Connecting to Claude for corrections…'}</small>`}${W.txt ? '<button data-a="clearW">Clear</button>' : ''}</div>
-  ${W.err ? `<p class="bad">${esc(W.err)}</p>` : ''}</section>
-  <aside class="stack">${W.fb ? feedback(W.fb) : '<div class="rule"><h3>Use it for real work</h3><p>Paste a message before you send it. You get a better version, and your mistakes come back later as practice.</p><p>Write it yourself first. That is how you learn.</p></div>'}</aside></div>`
+const vWriting = () => band(`<div class="line spread"><h1>Check my writing</h1>${seg('Kind of text', 'kind', Object.entries(KINDS), W.kind)}</div>
+  <div class="desk"><div class="paper ruled stack"><label for="wtxt">Write or paste your text here</label><textarea id="wtxt" class="ink" rows="7" maxlength="3000" spellcheck="false">${esc(W.txt)}</textarea>
+    <div class="line">${AI.s ? `<button class="go" data-a="fixW" ${W.busy ? 'disabled' : ''}>${W.busy ? 'Checking your text…' : 'Correct my text'}</button>` : `<small>${AI.settled ? 'Corrections work when you open this page on claude.ai and sign in.' : 'Connecting to Claude for corrections…'}</small>`}${W.txt ? '<button data-a="clearW">Clear</button>' : ''}</div>${W.err ? `<p class="bad">${esc(W.err)}</p>` : ''}</div>
+    <div class="paper stack">${W.fb ? feedback(W.fb) : `<h2>For example</h2><p class="right">${redpen('Hi sir, i send you proposal yesterday. Please reply fast.', 'Hi, I sent you the proposal yesterday. Could you please reply soon?')}</p><p class="mut">The red pen shows what changed. You also get a better version to copy, and a short reason for each mistake.</p>`}</div></div>`)
+  + `<div class="wrap"><ol class="facts three">${[['Write it yourself first', 'That is how you learn.'], ['Correct it here', 'Do this before you send it.'], ['Practise it later', 'Your mistakes come back in Grammar.']].map(([b, t]) => `<li><b>${b}</b><span>${t}</span></li>`).join('')}</ol></div>`
 
 // ---------- mistakes ----------
 const vMistakes = () => {
-  const all = mistakes(), n = all.filter(m => (m.d || 0) <= dayNo()).length
-  return `<div class="wrap stack"><div class="line" style="justify-content:space-between"><h1>My mistakes</h1>${all.length ? `<button class="go" data-a="drill">${n ? `Practise ${n > 10 ? 10 : n} now` : 'Practise again'}</button>` : ''}</div>
-  ${all.length ? `<ul class="miss">${all.slice(0, 200).map(m => `<li><div class="line" style="justify-content:space-between;flex-wrap:nowrap">${redpen(m.wrong, m.right)}<span class="line" style="flex:none;gap:0"><button class="text" data-a="say" data-v="${esc(m.right)}">Listen</button><button class="text" data-a="del" data-v="${esc(m.id)}">Remove</button></span></div>
-    <span class="mut">${esc(m.why)}</span><small>${m.b >= 3 ? 'Learned' : m.b ? `${m.b} of 3 correct answers` : 'New'}</small></li>`).join('')}</ul>`
-  : `<p style="max-width:60ch">Nothing here yet. When Claude corrects your speaking or writing, each mistake is saved on this page. Then it comes back in your grammar and typing practice until you get it right.</p><div class="line"><button class="go" data-a="view" data-v="speaking">Start speaking</button><button data-a="view" data-v="writing">Check my writing</button></div>`}</div>`
+  const all = mistakes(), n = all.filter(m => (m.d || 0) <= dayNo()).length, got = all.filter(m => m.b >= 3).length
+  if (!all.length) return band(`<div class="hero"><div><h1>My mistakes</h1><p>When Claude corrects your speaking or writing, each mistake is saved here. Then it comes back in your practice until you get it right 3 times.</p><div class="line"><button class="go" data-a="view" data-v="speaking">Start speaking</button><button class="ghost" data-a="view" data-v="writing">Check my writing</button></div></div>
+    <div class="sheet"><p class="mut">Example</p><p class="big">${redpen('I am agree with you.', 'I agree with you.')}</p></div></div>`)
+  return band(`<div class="line spread"><div class="stack" style="gap:8px"><h1>${n ? `${n} to practise today` : 'All done for today'}</h1><p>Get each one right 3 times, on different days, and it is learned.</p></div><button class="go" data-a="drill">${n ? `Practise ${n > 10 ? 10 : n} now` : 'Practise again'}</button></div>
+    <ul class="stats"><li><b>${all.filter(m => !m.b).length}</b><span>new</span></li><li><b>${all.filter(m => m.b > 0 && m.b < 3).length}</b><span>learning</span></li><li><b>${got}</b><span>learned</span></li></ul>`)
+  + `<div class="wrap"><ul class="slips">${all.slice(0, 200).map(m => `<li class="slip"><p class="big">${redpen(m.wrong, m.right)}</p><p class="mut">${esc(m.why)}</p><div class="line spread"><span class="dots" role="img" aria-label="${Math.min(3, m.b || 0)} of 3 correct answers">${[0, 1, 2].map(i => `<i class="${i < (m.b || 0) ? 'on' : ''}"></i>`).join('')}</span><span><button class="text" data-a="say" data-v="${esc(m.right)}">Listen</button><button class="text" data-a="del" data-v="${esc(m.id)}">Remove</button></span></div></li>`).join('')}</ul></div>`
 }
 
 // ---------- today ----------
@@ -819,16 +890,16 @@ const vToday = () => {
       <div class="line"><div class="seg" role="group" aria-label="Session length">${[5, 10, 15].map(m => `<button data-a="mins" data-v="${m}" aria-pressed="${S.set.mins === m}">${m} min</button>`).join('')}</div><div class="seg" role="group" aria-label="Difficulty">${LEVELS.map(([n, t]) => `<button data-a="level" data-v="${n}" aria-pressed="${S.set.level === n}">${t}</button>`).join('')}</div></div>
       <ol class="plan">${plan(S.set.mins).map(([k, s]) => `<li style="flex:${s} 1 0">${NAME[k]}<small>${s / 60} min</small></li>`).join('')}</ol>
       <button class="go" data-a="start">Start ${S.set.mins} minutes</button></div>`
+  const pic = { grammar: `<div class="pg">${redpen('She have a idea', 'She has an idea')}</div>`, accent: `<div class="pa">${[30, 78, 44, 92, 36, 60, 100, 48, 26].map((h, i) => `<i class="${[1, 3, 6].includes(i) ? 'on' : ''}" style="height:${h}%"></i>`).join('')}</div>`, speaking: '<div class="ps"><i></i><i></i></div>', typing: '<div class="pk"><kbd>F</kbd><kbd>J</kbd><kbd>{</kbd><kbd>}</kbd></div>', writing: '<div class="pw"><i></i><i></i><i></i><b></b></div>' }
   return `<div class="field"><div class="wrap hero">${hero}<div class="sheet"><p class="mut">${last ? 'Your last mistake' : 'Example correction'}</p><p class="big">${last ? redpen(last.wrong, last.right) : redpen('i has a meeting on monday and its very importent', "I have a meeting on Monday and it's very important")}</p></div></div></div>
-  <div class="wrap two"><section class="stack"><h2>Or choose one</h2><ul class="rows">${rows.map(([k, t, s]) => `<li><h3>${NAME[k]}</h3><div>${t}${s ? `<br><small>${s}</small>` : ''}</div><button data-a="view" data-v="${k}">Open</button></li>`).join('')}</ul></section>
-  <section class="stack"><div class="line" style="justify-content:space-between"><h2>${esc(k.name)}</h2><button class="text" data-a="view" data-v="awards">See awards</button></div><div class="meter"><i style="width:${k.next ? Math.round(100 * (k.xp - k.from) / (k.next[0] - k.from)) : 100}%"></i></div><small>${k.xp} points${k.next ? `, ${k.next[0] - k.xp} to ${esc(k.next[1])}` : ''}</small><h2>This week</h2><ul class="week">${wk.map(([n, m]) => `<li class="${m ? '' : 'off'}">${m || ''}<i style="height:${Math.round(m / high * 110)}px"></i>${n}</li>`).join('')}</ul><small>Minutes of practice each day</small>
-    <p><b>${streak()} ${streak() === 1 ? 'day' : 'days'} in a row.</b> <span class="mut">A day counts after 3 minutes.</span></p>
+  <div class="wrap stack" style="gap:44px"><section class="stack"><h2>Practise one thing</h2><ul class="tiles">${rows.map(([k, t, s]) => `<li><button class="t-${k}" data-a="view" data-v="${k}">${pic[k]}<b>${NAME[k]}</b><span>${t}</span>${s ? `<small>${s}</small>` : ''}</button></li>`).join('')}</ul></section>
+  <div class="two even"><section class="stack"><div class="line spread"><h2>This week</h2><span><b>${streak()} ${streak() === 1 ? 'day' : 'days'} in a row</b></span></div><ul class="week">${wk.map(([n, m]) => `<li class="${m ? '' : 'off'}">${m || ''}<i style="height:${Math.round(m / high * 110)}px"></i>${n}</li>`).join('')}</ul><small>Minutes of practice each day. A day counts after 3 minutes.</small></section>
+  <section class="stack"><div class="line spread"><h2>${esc(k.name)}</h2><button class="text" data-a="view" data-v="awards">See awards</button></div><div class="meter"><i style="width:${k.next ? Math.round(100 * (k.xp - k.from) / (k.next[0] - k.from)) : 100}%"></i></div><p>${k.xp} points${k.next ? `, ${k.next[0] - k.xp} more to become a ${esc(k.next[1])}` : ''}</p>
     <details id="setd"><summary>Settings</summary><div class="set">
       <label>I want English for<select id="s-goal">${L.goals.map(g => `<option value="${g.id}" ${g.id === S.set.goal ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
       <label>My first language<input type="text" id="s-lang" maxlength="40" value="${esc(S.set.lang)}" placeholder="Write it here"></label>
       <label>Explain mistakes in<select id="s-explain"><option value="en">Simple English</option><option value="own" ${S.set.explain === 'own' ? 'selected' : ''}>My first language</option></select></label>
-      ${Say.t ? `<label>Voice<select id="s-voice"><option value="">My Claude voice</option>${['buttery', 'airy', 'glassy', 'rounded'].map(v => `<option ${v === S.set.voice ? 'selected' : ''} value="${v}">${v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></label>` : ''}</div></details>
-    <small id="saved">${esc(Sync.status)}</small></section></div>`
+      ${Say.t ? `<label>Voice<select id="s-voice"><option value="">My Claude voice</option>${['buttery', 'airy', 'glassy', 'rounded'].map(v => `<option ${v === S.set.voice ? 'selected' : ''} value="${v}">${v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></label>` : ''}</div></details><small id="saved">${esc(Sync.status)}</small></section></div></div>`
 }
 
 // ---------- session ----------
@@ -839,7 +910,7 @@ const startSess = () => {
 }
 const openStep = () => {
   const k = sess.steps[sess.i][0]
-  if (k === 'grammar') loadG(); if (k === 'accent') loadA(); if (k === 'speaking') loadP(); if (k === 'typing') hist(S.set.tk + '-' + S.set.ts).some(x => ymd(new Date(x.t)) === today()) ? loadT() : loadTest()
+  if (k === 'grammar') loadG(); if (k === 'accent') loadA(); if (k === 'speaking') loadP(); if (k === 'typing') L.keys.some(x => !stars(x.id)) ? loadK() : loadTest()
   go(k)
 }
 const nextStep = () => {
@@ -875,6 +946,7 @@ const draw = () => {
   if (open && $('#setd')) $('#setd').open = true
   $('#nav').innerHTML = VIEWS.map(([k, n]) => `<a href="#${k}" ${k === view ? 'aria-current="page"' : ''}>${n}</a>`).join('')
   drawBar(); if (view === 'typing' && !T.res) paintT()
+  const path = $('#path'), on = path?.querySelector('[aria-pressed=true]'); if (on) path.scrollLeft = on.offsetLeft - path.clientWidth / 2 + on.offsetWidth / 2
   const n = id ? document.getElementById(id) : a ? [...document.querySelectorAll('[data-a]')].find(x => x.dataset.a === a && x.dataset.v === v) : null
   if (n && n !== document.activeElement) { n.focus({ preventScroll: true }); if (sel) try { n.setSelectionRange(...sel) } catch {} }
 }
@@ -906,10 +978,11 @@ const ACT = {
   nextP: () => { if (Ear.on) Ear.stop(); if (stepOver()) return; S.spk[P.p] = { t: Date.now() }; Sync.save('profile'); loadP(); draw() },
   chain: () => { P = { ...P, ask: P.fb.reply, chain: true, txt: '', secs: 0, fb: null, err: '' }; draw(); scrollTo(0, 0) },
   sample: () => { P.sample = true; draw() },
-  tmode: v => { v === 'test' ? loadTest() : v === 'lesson' ? loadT() : fresh({ m: 'trick' }); toType() }, tkind: v => { S.set.tk = v; keepT() }, tsecs: v => { S.set.ts = +v; keepT() },
+  tmode: v => { v === 'keys' ? loadK() : v === 'test' ? loadTest() : v === 'lesson' ? loadT() : fresh({ m: 'trick' }); toType() }, tkind: v => { S.set.tk = v; keepT() }, tsecs: v => { S.set.ts = +v; keepT() },
+  step: v => { loadK(v); toType() }, againT: () => { again(); toType() },
   lesson: v => { loadT(v); toType() }, trick: v => { if (v === 'pairs' && !slowPairs().length) return toast('Take two or three timed tests first, so the app can find your slow pairs.'); loadX(v); toType() },
   kb: () => { S.set.kb = S.set.kb ? 0 : 1; S.set.t = Date.now(); Sync.save('profile'); draw(); $('#tin')?.focus({ preventScroll: true }) },
-  nextT: () => { if (stepOver()) return; T.m === 'test' && sess ? loadT() : T.m === 'lesson' && T.res?.up ? loadT() : again(); toType() },
+  nextT: () => { if (stepOver()) return; const at = L.keys.findIndex(x => x.id === T.l); T.m === 'keys' && T.res?.stars && L.keys[at + 1] ? loadK(L.keys[at + 1].id) : T.m === 'lesson' && T.res?.up ? loadT() : again(); toType() },
   kind: v => { W.kind = v; draw() }, fixW, clearW: () => { W = { kind: W.kind, txt: '', fb: null, err: '', busy: false }; draw() },
   copy: v => navigator.clipboard.writeText(v).then(() => toast('Copied'), () => toast('Copy did not work. Select the text and copy it.')),
   drill: () => { loadG(null, true); go('grammar') },
@@ -945,7 +1018,7 @@ document.addEventListener('keydown', e => {
 let ticks = 0
 setInterval(() => {
   if (Ear.on || Say.on || Rec.m) active = Date.now()
-  if (view === 'speaking' && Ear.on) { const c = $('#clock'); if (c) c.textContent = mmss(P.secs + (Date.now() - Ear.t0) / 1000) }
+  if (view === 'speaking' && Ear.on) { const c = $('#clock'); const sec = P.secs + (Date.now() - Ear.t0) / 1000; if (c) c.textContent = mmss(sec); $('#ring')?.setAttribute('stroke-dashoffset', ring(sec)) }
   if (document.hidden || ['today', 'mistakes', 'awards'].includes(view) || Date.now() - active > 60000) return
   day().sec++
   if (sess && view === sess.steps[sess.i][0]) { sess.left--; sess.used = (sess.used || 0) + 1; drawBar() }
@@ -960,7 +1033,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { kee
 const start = d => {
   let c = d?.view ? d : null
   if (!c) try { const k = JSON.parse(sessionStorage.getItem('ec-place') || 'null'); if (k && Date.now() - k.at < 18e5) c = k } catch {}
-  if (c) { ({ sess, done } = c); G = c.G || G; A = { ...A, ...c.A }; P = c.P || P; T = c.T || T; W = c.W || W }
+  if (c) { ({ sess, done } = c); G = c.G || G; A = { ...A, ...c.A }; P = c.P || P; T = c.T?.v === 2 ? c.T : T; // v: an older version kept other details
+    W = c.W || W }
   const h = location.hash.slice(1)
   show(SCREEN[h] ? h : c && SCREEN[c.view] ? c.view : 'today')
 }

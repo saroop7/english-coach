@@ -260,6 +260,48 @@ L.typing.splice(own, 0,
   { id: 'chunk', g: 'Coding', name: 'Contest lines', note: 'Learn each line as one movement', s: ['for (int i = 0; i < n; i++)', 'while (l < r) { l++; r--; }', 'sort(a.begin(), a.end());', 'vector<int> a(n); cin >> a[i];', 'cout << ans << "\\n";', '#include <bits/stdc++.h>', 'if (x > y) swap(x, y);', 'for (auto &x : a) sum += x;', 'pair<int, int> p = {0, 1};', 'const int MOD = 1e9 + 7;', 'dp[i] = max(dp[i - 1], dp[i]);', 'long long ans = 0;'], rep: 2 }
 )
 
+// ---------- learn the keys, two at a time ----------
+// k: the new keys. t: text for steps that need symbols; without it the app builds the text from the keys you know.
+L.keys = [
+  { g: 'Home row', id: 'fj', k: 'fj', name: 'F and J', note: 'Pointing fingers. Feel the small bumps on these two keys.' },
+  { g: 'Home row', id: 'dk', k: 'dk', name: 'D and K', note: 'Middle fingers. They already rest on these keys.' },
+  { g: 'Home row', id: 'sl', k: 'sl', name: 'S and L', note: 'Ring fingers. Keep the other fingers still.' },
+  { g: 'Home row', id: 'as', k: 'a;', name: 'A and ;', note: 'Little fingers. Press lightly.' },
+  { g: 'Home row', id: 'gh', k: 'gh', name: 'G and H', note: 'Pointing fingers move one key to the middle, then go back.' },
+  { g: 'Top row', id: 'ei', k: 'ei', name: 'E and I', note: 'Middle fingers reach up.' },
+  { g: 'Top row', id: 'ru', k: 'ru', name: 'R and U', note: 'Pointing fingers reach up.' },
+  { g: 'Top row', id: 'ty', k: 'ty', name: 'T and Y', note: 'Pointing fingers reach up and to the middle.' },
+  { g: 'Top row', id: 'wo', k: 'wo', name: 'W and O', note: 'Ring fingers reach up.' },
+  { g: 'Top row', id: 'qp', k: 'qp', name: 'Q and P', note: 'Little fingers reach up.' },
+  { g: 'Bottom row', id: 'vm', k: 'vm', name: 'V and M', note: 'Pointing fingers reach down.' },
+  { g: 'Bottom row', id: 'bn', k: 'bn', name: 'B and N', note: 'Pointing fingers reach down and to the middle.' },
+  { g: 'Bottom row', id: 'cc', k: 'c,', name: 'C and comma', note: 'Middle fingers reach down.' },
+  { g: 'Bottom row', id: 'xd', k: 'x.', name: 'X and full stop', note: 'Ring fingers reach down.' },
+  { g: 'Bottom row', id: 'zs', k: 'z/', name: 'Z and /', note: 'Little fingers reach down.' },
+  { g: 'Shift', id: 'sh', k: 'A', cap: 'Aa', name: 'Capital letters', note: 'Hold Shift with the little finger of the other hand.', t: 'Aa Jj Ff Kk Dd Ll Ss Hh Tt Yy Anna Jack Sam Kim Tom Maria India London Monday June Hello Thanks Yes No API Array String True False None Node List'.split(' ') },
+  { g: 'Numbers', id: 'n1', k: '4567', name: '4 5 6 7', note: 'Pointing fingers reach far up. Go back to F and J each time.', t: '44 77 55 66 47 74 56 65 4567 7654 456 765 475 647 a4 b5 c6 d7 45 67 5476'.split(' ') },
+  { g: 'Numbers', id: 'n2', k: '38', name: '3 and 8', note: 'Middle fingers reach far up.', t: '33 88 38 83 338 883 348 837 3 83 358 384 a3 b8 38 368 873 8347 3856'.split(' ') },
+  { g: 'Numbers', id: 'n3', k: '2910', name: '1 2 9 0', note: 'Ring fingers for 2 and 9. Little fingers for 1 and 0.', t: '22 99 11 00 29 92 10 01 12 90 100 2010 1024 2026 99 19 20 1290 9012 110 200'.split(' ') },
+  { g: 'Code', id: 's1', k: '()', name: '( and )', note: 'Hold the left Shift. Ring finger for ( and little finger for ).', t: '() (a) (b) f() g() (x) (n) f(x) (i) max(a) min(b) ((a)) (a)(b) sum(n) main() get(i) pop()'.split(' ') },
+  { g: 'Code', id: 's2', k: '[]{}', name: '[ ] { }', note: 'Right little finger. Add Shift for { and }.', t: '[] {} [i] {x} a[i] {} [0] {a} b[j] [n] dp[i] {i} a[0] [] s[k] {n} g[u] [i][j]'.split(' ') },
+  { g: 'Code', id: 's3', k: '=+-_', name: '= + - _', note: 'Right little finger reaches far up. Shift for + and _.', t: '= == + ++ - -- _ += -= a = b i++ j-- n - 1 a + b x == y my_id max_n i += 1 k -= 2'.split(' ') },
+  { g: 'Code', id: 's4', k: '<>!&|', name: '< > ! & |', note: 'Shift with the left hand for < > & and |. Shift with the right hand for !', t: '< > <= >= != ! && || a < b i > 0 <int> !ok a && b x || y >> << n != 0 i <= n'.split(' ') },
+  { g: 'Code', id: 's5', k: '"\':', name: '" \' and :', note: 'Right little finger, one key right of ;', t: '" "" "a" \'b\' : "yes" \'x\' a: "no" if x: "id": 1 \'\' "name" else: "\'" try: "ok"'.split(' ') },
+  { g: 'Code', id: 's6', k: '*%#$', name: '* % # $', note: 'Top row with Shift. Watch which hand holds Shift.', t: '* % # $ a * b n % 2 # note $5 x * x i % 10 #id $a 2 * n b % m #1 **'.split(' ') }
+]
+// Extra words, so every step has real words early
+L.words = ('ask all sad dad fall lad salad flask lass alas fads add had has half hall glass flag gash shall dash hash lash gala slash flash ' +
+  'did kid like side life file field idea high light said hide sail fail glide leaf desk feel sleek jade safe sale ideal ' +
+  'use user rule sure fire sugar guard hard dark fresh figure result regular surf ' +
+  'try yes day they style type stay year they just test start sift truth thirsty sturdy loyalty ' +
+  'work world flow slow show know follow order power hello our out store story ' +
+  'quit quiet equal quote quality require people paper people apply report support ' +
+  'move time make some value over very video volume image model java var void ' +
+  'number big begin object bring line node button binary balance nobody ' +
+  'code class func const cache check call click count color accept, once, since, voice, ' +
+  'next. text. index. exact. fix. box. extra. max. six. mix. ' +
+  'size zero lazy prize freeze zone/ size/ and/or yes/no quiz puzzle realize').split(' ')
+
 // ---------- speed tricks ----------
 // why: what a study found, or common advice. src: the study it comes from.
 L.alt = 'the they then them world right work with wish when problem profit visit city social island title body firm formal handle element panel chair laugh visual signal field ritual dismay quantity owns shape sight maps held dish fish torn turn half lens lend pale'.split(' ')
